@@ -6,13 +6,14 @@ widget "chats" {
 
   meta {
     owl: 16
-    description: "Your chats with Claude Code, Codex and opencode: how many there are, which are live, and what was asked in each. A tap resumes one in a terminal."
-    version: "1.0.2"
+    description: "Your chats with Claude Code, Codex and opencode: pin the ones you keep coming back to, hide the rest, and pick a theme. A tap resumes a chat in a terminal."
+    version: "1.1.0"
     license: "MIT"
     category: "dev"
   }
 
   requires { pacman: ["jq", "findutils", "sqlite"] }
+
   strings {
     en {
       title: "chats"
@@ -27,6 +28,14 @@ widget "chats" {
       editOf: s => "edit “${s}”"
       summary: (c, t) => "${c} chats · ${t} today"
       msgs: k => k == 1 ? "1 msg" : "${k} msgs"
+      fav: "favorite"
+      unfav: "remove favorite"
+      copyId: "copy id"
+      del: "delete"
+      delSure: "delete? tap again"
+      restore: k => k == 0 ? "no hidden chats" : "restore hidden (${k})"
+      themeHead: "theme"
+      themeName: n => n == "system" ? "system (follows the launcher)" : n
     }
     pt {
       title: "conversas"
@@ -41,11 +50,23 @@ widget "chats" {
       editOf: s => "editar “${s}”"
       summary: (c, t) => "${c} conversas · ${t} hoje"
       msgs: k => k == 1 ? "1 msg" : "${k} msgs"
+      fav: "favoritar"
+      unfav: "tirar dos favoritos"
+      copyId: "copiar id"
+      del: "apagar"
+      delSure: "apagar? toque de novo"
+      restore: k => k == 0 ? "nenhuma conversa oculta" : "restaurar ocultas (${k})"
+      themeHead: "tema"
+      themeName: n => n == "system" ? "sistema (segue o launcher)" : n == "paper" ? "papel" : n == "forest" ? "floresta" : n == "sunset" ? "pôr do sol" : n
     }
   }
 
-
   source now = clock every 30s
+
+  // Favorites, hidden chats and the theme live in one small file that the chats widget and the
+  // ai hub face both read, so a star or a theme set in one shows in the other at once. Nothing
+  // here touches the agents' own data: "delete" only hides a chat from this list.
+  source cfg = file("~/.config/omalauncher/ai-hub.json") json
 
   // Every chat with the coding agents, from the logs they keep themselves.
   // Claude Code: ~/.claude/history.jsonl has one line per prompt (text, time, session, project),
@@ -120,7 +141,7 @@ widget "chats" {
     jq -nc --argjson cl "$cl" --argjson cx "$cx" --argjson oc "$oc" --argjson now "$now" --argjson day "$day" --arg home "$HOME" '
       ($cl + $cx + $oc) | map(select(.id != "")) | sort_by(-.last)
       | { total: length,
-          today: ([.[] | select(.start >= $day)] | length),
+          today: ([.[] | select(.start >= $day)] | length), day: $day,
           prompts: ([.[].n] | add // 0),
           live: ([.[] | select(.last > $now - 300)] | length),
           agents: ([.[].agent] | unique | length),
@@ -129,46 +150,83 @@ widget "chats" {
   """) every 2m json timeout 30s
 
   state q = ""
+  state menu = ""          // the chat whose long-press menu is open
+  state sure = ""          // the chat waiting for a second tap to be deleted
+  state gear = false       // the settings menu
+
+  // The theme: "system" uses the launcher's own colors, so it follows it by default; the others
+  // are fixed palettes: background, card, text, muted text, accent, live.
+  let pals = {
+    midnight: [#0f1220, #1a1e33, #e6e9f5, #7c84a8, #7aa2f7, #9ece6a],
+    paper: [#f6f3ec, #e9e4d8, #26231d, #8a8372, #b4531f, #3f7d3a],
+    forest: [#0f1a14, #1a2a20, #dfeee2, #7fa089, #6fcf97, #c3e88d],
+    sunset: [#1d1320, #2d1c30, #f6e8ee, #a58597, #ff8a5c, #ffd166]
+  }
+  let themeName = cfg.theme ?? "system"
+  let pal = pals[themeName]
+  let sys = pal == null
+  let cBg = sys ? background : pal[0]
+  let cCard = sys ? alpha(foreground, 0.07) : pal[1]
+  let cFg = sys ? foreground : pal[2]
+  let cMuted = sys ? muted : pal[3]
+  let cAccent = sys ? accent : pal[4]
+  let cLive = sys ? green : pal[5]
+  let cPop = sys ? surface : pal[1]
+  let cEdge = sys ? border : alpha(cMuted, 0.4)
 
   let sessions = h.sessions ?? []
-  let last = first(sessions)
+  let favs = cfg.favs ?? []
+  let hidden = cfg.hidden ?? []
+  let visible = sessions.filter(s => !contains(hidden, s.id))
+  let ordered = flatten([visible.filter(s => contains(favs, s.id)), visible.filter(s => !contains(favs, s.id))])
+  let hiddenHere = len(sessions) - len(visible)
+  let total = (h.total ?? 0) - hiddenHere
+  let todayN = (h.today ?? 0) - len(sessions.filter(s => s.start >= (h.day ?? 0) && contains(hidden, s.id)))
+  let newest = first(visible)
   let many = (h.agents ?? 1) > 1
   let needle = lower(trim(q))
-  let shown = needle == "" ? sessions : sessions.filter(s => contains(lower(s.label), needle) || contains(lower(s.file), needle) || contains(s.kind, needle) || contains(s.agent, needle))
+  let shown = needle == "" ? ordered : ordered.filter(s => contains(lower(s.label), needle) || contains(lower(s.file), needle) || contains(s.kind, needle) || contains(s.agent, needle))
   // how many rows the tile has room for, so it still fits when the user resizes it
   let fits = clamp(floor(((tileHeight ?? 200) - 74) / 17), 1, 12)
 
+  // No background of its own in "system": the tile keeps the launcher's glass, frost and opacity.
+  // A custom theme paints its own inside the tile instead.
+  padding: 0
   onTap: screen()
 
   Column {
+    fill: true
+    padding: 12
     gap: 4
+    background: sys ? transparent : cBg
+    radius: 8 * corners
     Row {
       align: center
-      Text { text: str.title; style: muted; weight: 1 }
-      if (h.live ?? 0) > 0 { Text { text: "● ${str.live}"; fontSize: 10; color: green } }
+      Text { text: str.title; fontSize: 14; color: cMuted; weight: 1 }
+      if (h.live ?? 0) > 0 { Text { text: "● ${str.live}"; fontSize: 10; color: cLive } }
     }
     Row {
       align: bottom
       gap: 6
-      Text { text: "${h.total ?? 0}"; style: title }
-      Text { text: str.today(h.today ?? 0); style: small; color: muted }
+      Text { text: "${total}"; style: title; color: cFg }
+      Text { text: str.today(todayN); style: small; color: cMuted }
     }
     Column {
       weight: 1
       clip: true
       gap: 3
-      for s in take(sessions, fits) key s.id {
+      for s in take(ordered, fits) key s.id {
         Row {
           gap: 5
           align: center
-          if many { Text { text: s.agent == "codex" ? "cx" : s.agent == "opencode" ? "oc" : "cc"; fontSize: 9; color: muted } }
+          if contains(favs, s.id) { Text { text: "★"; fontSize: 11; color: cAccent } } else if many { Text { text: s.agent == "codex" ? "cx" : s.agent == "opencode" ? "oc" : "cc"; fontSize: 9; color: cMuted } }
           let text = s.label != "" ? s.label : s.subject != "" ? str.editOf(s.subject) : str.newOf(s.kind)
-          Text { text: text; fontSize: 12; maxLines: 1; weight: 1 }
-          Text { text: fmtAgo(s.last, now); fontSize: 10; color: muted }
+          Text { text: text; fontSize: 12; maxLines: 1; weight: 1; color: cFg }
+          Text { text: fmtAgo(s.last, now); fontSize: 10; color: cMuted }
         }
       }
-      if len(sessions) == 0 {
-        Text { text: str.none; style: small; color: muted }
+      if len(ordered) == 0 {
+        Text { text: str.none; style: small; color: cMuted }
       }
     }
   }
@@ -176,16 +234,57 @@ widget "chats" {
   screen {
     title: str.screenTitle
     Column {
+      fill: true
       gap: 8
+      background: sys ? transparent : cBg
       Row {
         align: center
         gap: 8
-        Text { text: str.summary(h.total ?? 0, h.today ?? 0); style: small; color: muted; weight: 1 }
+        Text { text: str.summary(total, todayN); style: small; color: cMuted; weight: 1 }
+        Box {
+          width: 40
+          Text { text: "⚙"; fontSize: 18; color: alpha(cFg, 0.75); padding: [8, 4]; onTap: gear = true }
+          Popup {
+            visible: gear
+            onDismiss: gear = false
+            align: end
+            background: cPop
+            border: 1
+            borderColor: cEdge
+            radius: 10 * corners
+            Column {
+              width: 260
+              padding: 6
+              gap: 2
+              Text { text: str.themeHead; fontSize: 11; color: cMuted; padding: [8, 2] }
+              for n in ["system", "midnight", "paper", "forest", "sunset"] key n {
+                Row {
+                  gap: 8
+                  align: center
+                  padding: [8, 6]
+                  onTap: {
+                    gear = false
+                    run("f=~/.config/omalauncher/ai-hub.json; [ -s $f ] || echo '{}' > $f; jq --arg t ${sh(n)} '.theme = $t' $f > $f.tmp && mv $f.tmp $f")
+                  }
+                  Text { text: themeName == n ? "✓" : ""; fontSize: 12; color: cAccent; width: 14 }
+                  Text { text: str.themeName(n); fontSize: 13; color: cFg }
+                }
+              }
+              Text { text: str.restore(len(hidden)); fontSize: 13; color: len(hidden) > 0 ? cFg : cMuted; padding: [8, 8]
+                onTap: {
+                  gear = false
+                  run("f=~/.config/omalauncher/ai-hub.json; [ -s $f ] || echo '{}' > $f; jq '.hidden = []' $f > $f.tmp && mv $f.tmp $f")
+                }
+              }
+            }
+          }
+        }
         Button {
           text: str.new
+          color: cAccent
           onTap: {
             close()
-            if last != null && last.agent == "codex" {
+            if newest != null && newest.agent == "codex" {
               terminal("cd ${sh(h.dir)} && codex", "codex")
             } else {
               terminal("cd ${sh(h.dir)} && claude", "claude")
@@ -193,46 +292,84 @@ widget "chats" {
           }
         }
       }
-      Input { placeholder: str.search; text: q; onChange: q = value }
+      Input { placeholder: str.search; text: q; color: cFg; onChange: q = value }
       Column {
         lazy: true
         weight: 1
         gap: 6
         for s in shown key s.id {
-          Row {
-            gap: 8
-            align: center
-            padding: [10, 8]
-            radius: 8 * corners
-            background: alpha(foreground, 0.07)
-            onTap: {
-              close()
-              if s.agent == "codex" {
-                terminal("cd ${sh(s.dir)} && codex resume ${sh(s.id)}", "codex")
-              } else if s.agent == "opencode" {
-                terminal("cd ${sh(s.dir)} && opencode --session ${sh(s.id)}", "opencode")
-              } else {
-                terminal("cd ${sh(s.dir)} && claude --resume ${sh(s.id)}", "claude")
+          Box {
+            Row {
+              gap: 8
+              align: center
+              padding: [10, 8]
+              radius: 8 * corners
+              background: cCard
+              onTap: {
+                close()
+                if s.agent == "codex" {
+                  terminal("cd ${sh(s.dir)} && codex resume ${sh(s.id)}", "codex")
+                } else if s.agent == "opencode" {
+                  terminal("cd ${sh(s.dir)} && opencode --session ${sh(s.id)}", "opencode")
+                } else {
+                  terminal("cd ${sh(s.dir)} && claude --resume ${sh(s.id)}", "claude")
+                }
+              }
+              onLongPress: { sure = ""; menu = s.id; haptic() }
+              if contains(favs, s.id) { Text { text: "★"; fontSize: 14; color: cAccent } }
+              Column {
+                weight: 1
+                gap: 2
+                let when = fmtTime(s.start, "d MMM HH:mm")
+                let tail = s.file != "" ? s.file : last(split(s.dir, "/")) ?? s.kind
+                // codex keeps no message count, so that part is simply left out
+                let count = s.n > 0 ? " · ${str.msgs(s.n)}" : ""
+                let text = s.label != "" ? s.label : s.subject != "" ? str.editOf(s.subject) : str.newOf(s.kind)
+                Text { text: text; fontSize: 13; maxLines: 2; color: cFg }
+                Row {
+                  gap: 6
+                  align: center
+                  if many { Text { text: s.agent; fontSize: 11; color: cAccent } }
+                  Text { text: "${when}${count} · ${tail}"; fontSize: 11; color: cMuted; maxLines: 1 }
+                }
+              }
+              Text { text: fmtAgo(s.last, now); fontSize: 11; color: s.last > now - 300 ? cLive : cMuted }
+            }
+            Popup {
+              visible: menu == s.id
+              onDismiss: { menu = ""; sure = "" }
+              background: cPop
+              border: 1
+              borderColor: cEdge
+              radius: 10 * corners
+              Column {
+                width: 240
+                padding: 6
+                gap: 2
+                Text {
+                  text: contains(favs, s.id) ? str.unfav : str.fav
+                  fontSize: 14; color: cFg; padding: [10, 8]
+                  onTap: {
+                    menu = ""
+                    run("f=~/.config/omalauncher/ai-hub.json; [ -s $f ] || echo '{}' > $f; jq --arg id ${sh(s.id)} '.favs = (if ((.favs // []) | index($id)) then (.favs - [$id]) else ((.favs // []) + [$id]) end)' $f > $f.tmp && mv $f.tmp $f")
+                  }
+                }
+                Text { text: str.copyId; fontSize: 14; color: cFg; padding: [10, 8]; onTap: { copy(s.id); menu = "" } }
+                Text {
+                  text: sure == s.id ? str.delSure : str.del
+                  fontSize: 14; color: red; padding: [10, 8]
+                  onTap: {
+                    if sure == s.id {
+                      menu = ""
+                      sure = ""
+                      run("f=~/.config/omalauncher/ai-hub.json; [ -s $f ] || echo '{}' > $f; jq --arg id ${sh(s.id)} '.hidden = (((.hidden // []) + [$id]) | unique) | .favs = ((.favs // []) - [$id])' $f > $f.tmp && mv $f.tmp $f")
+                    } else {
+                      sure = s.id
+                    }
+                  }
+                }
               }
             }
-            onLongPress: copy(s.id)
-            Column {
-              weight: 1
-              gap: 2
-              let when = fmtTime(s.start, "d MMM HH:mm")
-              let tail = s.file != "" ? s.file : last(split(s.dir, "/")) ?? s.kind
-              // codex keeps no message count, so that part is simply left out
-              let count = s.n > 0 ? " · ${str.msgs(s.n)}" : ""
-              let text = s.label != "" ? s.label : s.subject != "" ? str.editOf(s.subject) : str.newOf(s.kind)
-              Text { text: text; style: small; maxLines: 2 }
-              Row {
-                gap: 6
-                align: center
-                if many { Text { text: s.agent; fontSize: 11; color: accent } }
-                Text { text: "${when}${count} · ${tail}"; fontSize: 11; color: muted; maxLines: 1 }
-              }
-            }
-            Text { text: fmtAgo(s.last, now); fontSize: 11; color: s.last > now - 300 ? green : muted }
           }
         }
         if len(shown) == 0 {

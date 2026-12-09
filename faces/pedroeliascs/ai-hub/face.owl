@@ -3,8 +3,8 @@ face "ai hub" {
 
   meta {
     owl: 24
-    description: "A home page for your coding agents: tokens spent today, the chats you can resume with a tap, and the tmux terminals waiting to be reopened."
-    version: "1.0.1"
+    description: "A home page for your coding agents: tokens spent today, your chats with favorites and a long-press menu, the tmux terminals waiting to be reopened, and a theme that follows the launcher by default."
+    version: "1.1.0"
     license: "MIT"
     category: "dev"
   }
@@ -21,11 +21,18 @@ face "ai hub" {
       agents: "agents"
       noChats: "no chats yet"
       newOf: k => "new ${k}"
-      editOf: s => "“${s}”"
-      noTerms: "no saved terminals"
+      editOf: s => "edit “${s}”"
       running: k => k == 1 ? "1 running" : "${k} running"
       open: k => k == 1 ? "1 open" : "${k} open"
       sessions: k => k == 1 ? "1 session" : "${k} sessions"
+      fav: "favorite"
+      unfav: "remove favorite"
+      copyId: "copy id"
+      del: "delete"
+      delSure: "delete? tap again"
+      restore: k => k == 0 ? "no hidden chats" : "restore hidden (${k})"
+      themeHead: "theme"
+      themeName: n => n == "system" ? "system (follows the launcher)" : n
     }
     pt {
       tokens: "tokens hoje"
@@ -36,15 +43,27 @@ face "ai hub" {
       agents: "agentes"
       noChats: "nenhuma conversa ainda"
       newOf: k => k == "panel" ? "novo painel" : k == "face" ? "nova face" : k == "chat" ? "nova conversa" : "novo ${k}"
-      editOf: s => "“${s}”"
-      noTerms: "nenhum terminal salvo"
+      editOf: s => "editar “${s}”"
       running: k => k == 1 ? "1 rodando" : "${k} rodando"
       open: k => k == 1 ? "1 aberta" : "${k} abertas"
       sessions: k => k == 1 ? "1 sessão" : "${k} sessões"
+      fav: "favoritar"
+      unfav: "tirar dos favoritos"
+      copyId: "copiar id"
+      del: "apagar"
+      delSure: "apagar? toque de novo"
+      restore: k => k == 0 ? "nenhuma conversa oculta" : "restaurar ocultas (${k})"
+      themeHead: "tema"
+      themeName: n => n == "system" ? "sistema (segue o launcher)" : n == "paper" ? "papel" : n == "forest" ? "floresta" : n == "sunset" ? "pôr do sol" : n
     }
   }
 
   source now = clock every 30s
+
+  // Favorites, hidden chats and the theme live in one small file that the chats widget and this
+  // face both read, so a star or a theme set in one shows in the other at once. Nothing here
+  // touches the agents' own data: "delete" only hides a chat from the list.
+  source cfg = file("~/.config/omalauncher/ai-hub.json") json
 
   // Today's tokens, from the agents' own session logs, so no API key is needed.
   // Claude Code counts input + output + cache writes per message, each message once;
@@ -153,11 +172,43 @@ face "ai hub" {
       | {count: length, windows: $wins, sessions: .}'
   """) every 1m json timeout 20s
 
-  let chats = h.sessions ?? []
+  state menu = ""          // the chat whose long-press menu is open
+  state sure = ""          // the chat waiting for a second tap to be deleted
+  state gear = false       // the settings menu
+
+  // The theme: "system" uses the launcher's own colors, so it follows it by default; the others
+  // are fixed palettes: background, card, text, muted text, accent, live.
+  let pals = {
+    midnight: [#0f1220, #1a1e33, #e6e9f5, #7c84a8, #7aa2f7, #9ece6a],
+    paper: [#f6f3ec, #e9e4d8, #26231d, #8a8372, #b4531f, #3f7d3a],
+    forest: [#0f1a14, #1a2a20, #dfeee2, #7fa089, #6fcf97, #c3e88d],
+    sunset: [#1d1320, #2d1c30, #f6e8ee, #a58597, #ff8a5c, #ffd166]
+  }
+  let themeName = cfg.theme ?? "system"
+  let pal = pals[themeName]
+  let sys = pal == null
+  let cBg = sys ? background : pal[0]
+  let cFg = sys ? foreground : pal[2]
+  let cMuted = sys ? muted : pal[3]
+  let cAccent = sys ? accent : pal[4]
+  let cLive = sys ? green : pal[5]
+  let cPop = sys ? surface : pal[1]
+  let cEdge = sys ? border : alpha(cMuted, 0.4)
+  // the panels: the launcher's glass in "system", a solid card in the others
+  let cPanel = sys ? alpha(background, tileOpacity) : pal[1]
+  let cRow = sys ? alpha(foreground, 0.06) : alpha(pal[2], 0.08)
+
+  let all = h.sessions ?? []
+  let favs = cfg.favs ?? []
+  let hidden = cfg.hidden ?? []
+  let visible = all.filter(c => !contains(hidden, c.id))
+  let chats = flatten([visible.filter(c => contains(favs, c.id)), visible.filter(c => !contains(favs, c.id))])
+  let total = (h.total ?? 0) - (len(all) - len(visible))
+  let liveN = len(visible.filter(c => c.last > now - 300))
+  let newest = first(visible)
   let terms = t.sessions ?? []
   let tokens = (ai.claude.tokens ?? 0) + (ai.codex.tokens ?? 0) + (ai.opencode.tokens ?? 0)
   let hours = ai.claude.hours ?? []
-  let wide = (tileWidth ?? 0) > (tileHeight ?? 1)
   let stamp = fmtTime(now, "HHmm")
 
   component Card(label, value, note, tint = foreground) {
@@ -165,15 +216,15 @@ face "ai hub" {
       gap: 1
       padding: [12, 10]
       radius: 12 * corners
-      background: alpha(background, tileOpacity)
-      frost: tileFrost
-      Text { text: label; style: label; color: muted }
+      background: cPanel
+      frost: sys ? tileFrost : 0
+      Text { text: label; style: label; color: cMuted }
       Text { text: value; style: title; color: tint }
-      Text { text: note; fontSize: 11; color: muted; maxLines: 1 }
+      Text { text: note; fontSize: 11; color: cMuted; maxLines: 1 }
     }
   }
 
-  background: linear(0, 0, 0, 1, [alpha(background, 0.82), alpha(background, 0.45)])
+  background: sys ? linear(0, 0, 0, 1, [alpha(background, 0.82), alpha(background, 0.45)]) : cBg
 
   Column {
     gap: 10
@@ -182,8 +233,46 @@ face "ai hub" {
     Row {
       align: bottom
       gap: 8
-      Text { text: "ai"; style: huge; weight: 1 }
-      Text { text: fmtTime(now, "EEE d MMM · HH:mm"); style: small; color: muted }
+      Text { text: "ai hub"; style: huge; color: cFg; weight: 1 }
+      Text { text: fmtTime(now, "EEE d MMM · HH:mm"); style: small; color: cMuted }
+      Box {
+        width: 40
+        Text { text: "⚙"; fontSize: 20; color: alpha(cFg, 0.75); padding: [8, 4]; onTap: gear = true }
+        Popup {
+          visible: gear
+          onDismiss: gear = false
+          align: end
+          background: cPop
+          border: 1
+          borderColor: cEdge
+          radius: 10 * corners
+          Column {
+            width: 260
+            padding: 6
+            gap: 2
+            Text { text: str.themeHead; fontSize: 11; color: cMuted; padding: [8, 2] }
+            for n in ["system", "midnight", "paper", "forest", "sunset"] key n {
+              Row {
+                gap: 8
+                align: center
+                padding: [8, 6]
+                onTap: {
+                  gear = false
+                  run("f=~/.config/omalauncher/ai-hub.json; [ -s $f ] || echo '{}' > $f; jq --arg t ${sh(n)} '.theme = $t' $f > $f.tmp && mv $f.tmp $f")
+                }
+                Text { text: themeName == n ? "✓" : ""; fontSize: 12; color: cAccent; width: 14 }
+                Text { text: str.themeName(n); fontSize: 13; color: cFg }
+              }
+            }
+            Text { text: str.restore(len(hidden)); fontSize: 13; color: len(hidden) > 0 ? cFg : cMuted; padding: [8, 8]
+              onTap: {
+                gear = false
+                run("f=~/.config/omalauncher/ai-hub.json; [ -s $f ] || echo '{}' > $f; jq '.hidden = []' $f > $f.tmp && mv $f.tmp $f")
+              }
+            }
+          }
+        }
+      }
     }
 
     // tokens spent today, with claude's output per hour behind it
@@ -191,21 +280,21 @@ face "ai hub" {
       gap: 4
       padding: [12, 10]
       radius: 12 * corners
-      background: alpha(background, tileOpacity)
-      frost: tileFrost
+      background: cPanel
+      frost: sys ? tileFrost : 0
       Row {
         align: bottom
         gap: 8
-        Text { text: str.tokens; style: label; color: muted; weight: 1 }
-        if (ai.running ?? 0) > 0 { Text { text: str.running(ai.running); fontSize: 11; color: green } }
+        Text { text: str.tokens; style: label; color: cMuted; weight: 1 }
+        if (ai.running ?? 0) > 0 { Text { text: str.running(ai.running); fontSize: 11; color: cLive } }
       }
-      Text { text: fmtNum(tokens, {compact: true}); style: huge; color: accent }
-      Sparkline { values: hours; color: accent; area: true; fill: width; height: 36 }
+      Text { text: fmtNum(tokens, {compact: true}); style: huge; color: cAccent }
+      Sparkline { values: hours; color: cAccent; area: true; fill: width; height: 36 }
       Row {
         gap: 12
-        Text { text: "claude ${fmtNum(ai.claude.tokens ?? 0, {compact: true})}"; fontSize: 11; color: muted }
-        if (ai.codex.tokens ?? 0) > 0 { Text { text: "codex ${fmtNum(ai.codex.tokens, {compact: true})}"; fontSize: 11; color: muted } }
-        if (ai.opencode.tokens ?? 0) > 0 { Text { text: "opencode ${fmtNum(ai.opencode.tokens, {compact: true})}"; fontSize: 11; color: muted } }
+        Text { text: "claude ${fmtNum(ai.claude.tokens ?? 0, {compact: true})}"; fontSize: 11; color: cMuted }
+        if (ai.codex.tokens ?? 0) > 0 { Text { text: "codex ${fmtNum(ai.codex.tokens, {compact: true})}"; fontSize: 11; color: cMuted } }
+        if (ai.opencode.tokens ?? 0) > 0 { Text { text: "opencode ${fmtNum(ai.opencode.tokens, {compact: true})}"; fontSize: 11; color: cMuted } }
       }
     }
 
@@ -213,37 +302,44 @@ face "ai hub" {
       gap: 10
       Card {
         label: str.chats
-        value: "${h.total ?? 0}"
-        note: (h.live ?? 0) > 0 ? str.running(h.live) : str.sessions(h.total ?? 0)
-        tint: (h.live ?? 0) > 0 ? green : foreground
+        value: "${total}"
+        note: liveN > 0 ? str.running(liveN) : str.sessions(total)
+        tint: liveN > 0 ? cLive : cFg
         weight: 1
       }
       Card {
         label: str.terminals
         value: "${t.count ?? 0}"
         note: str.open(t.windows ?? 0)
+        tint: cFg
         weight: 1
       }
     }
 
-    // the chats themselves: a tap puts you back in one
+    // the chats themselves: a tap puts you back in one, a long press opens the menu
     Column {
       weight: 1
       gap: 6
       padding: [12, 10]
       radius: 12 * corners
-      background: alpha(background, tileOpacity)
-      frost: tileFrost
+      background: cPanel
+      frost: sys ? tileFrost : 0
       Row {
         align: center
         gap: 8
-        Text { text: str.chats; style: label; color: muted; weight: 1 }
+        Text { text: str.chats; style: label; color: cMuted; weight: 1 }
         Text {
           text: str.newChat
           fontSize: 11
-          color: accent
+          color: cAccent
           padding: [6, 2]
-          onTap: terminal("cd ${sh(h.dir)} && claude", "claude")
+          onTap: {
+            if newest != null && newest.agent == "codex" {
+              terminal("cd ${sh(h.dir)} && codex", "codex")
+            } else {
+              terminal("cd ${sh(h.dir)} && claude", "claude")
+            }
+          }
         }
       }
       Column {
@@ -251,28 +347,67 @@ face "ai hub" {
         weight: 1
         gap: 5
         for c in chats key c.id {
-          Row {
-            gap: 8
-            align: center
-            padding: [8, 6]
-            radius: 8 * corners
-            background: alpha(foreground, 0.06)
-            onTap: {
-              if c.agent == "codex" {
-                terminal("cd ${sh(c.dir)} && codex resume ${sh(c.id)}", "codex")
-              } else if c.agent == "opencode" {
-                terminal("cd ${sh(c.dir)} && opencode --session ${sh(c.id)}", "opencode")
-              } else {
-                terminal("cd ${sh(c.dir)} && claude --resume ${sh(c.id)}", "claude")
+          Box {
+            Row {
+              gap: 8
+              align: center
+              padding: [8, 6]
+              radius: 8 * corners
+              background: cRow
+              onTap: {
+                if c.agent == "codex" {
+                  terminal("cd ${sh(c.dir)} && codex resume ${sh(c.id)}", "codex")
+                } else if c.agent == "opencode" {
+                  terminal("cd ${sh(c.dir)} && opencode --session ${sh(c.id)}", "opencode")
+                } else {
+                  terminal("cd ${sh(c.dir)} && claude --resume ${sh(c.id)}", "claude")
+                }
+              }
+              onLongPress: { sure = ""; menu = c.id; haptic() }
+              if contains(favs, c.id) { Text { text: "★"; fontSize: 12; color: cAccent } }
+              let text = c.label != "" ? c.label : c.subject != "" ? str.editOf(c.subject) : str.newOf(c.kind)
+              Text { text: text; fontSize: 12; maxLines: 1; weight: 1; color: cFg }
+              Text { text: fmtAgo(c.last, now); fontSize: 10; color: c.last > now - 300 ? cLive : cMuted }
+            }
+            Popup {
+              visible: menu == c.id
+              onDismiss: { menu = ""; sure = "" }
+              background: cPop
+              border: 1
+              borderColor: cEdge
+              radius: 10 * corners
+              Column {
+                width: 240
+                padding: 6
+                gap: 2
+                Text {
+                  text: contains(favs, c.id) ? str.unfav : str.fav
+                  fontSize: 14; color: cFg; padding: [10, 8]
+                  onTap: {
+                    menu = ""
+                    run("f=~/.config/omalauncher/ai-hub.json; [ -s $f ] || echo '{}' > $f; jq --arg id ${sh(c.id)} '.favs = (if ((.favs // []) | index($id)) then (.favs - [$id]) else ((.favs // []) + [$id]) end)' $f > $f.tmp && mv $f.tmp $f")
+                  }
+                }
+                Text { text: str.copyId; fontSize: 14; color: cFg; padding: [10, 8]; onTap: { copy(c.id); menu = "" } }
+                Text {
+                  text: sure == c.id ? str.delSure : str.del
+                  fontSize: 14; color: red; padding: [10, 8]
+                  onTap: {
+                    if sure == c.id {
+                      menu = ""
+                      sure = ""
+                      run("f=~/.config/omalauncher/ai-hub.json; [ -s $f ] || echo '{}' > $f; jq --arg id ${sh(c.id)} '.hidden = (((.hidden // []) + [$id]) | unique) | .favs = ((.favs // []) - [$id])' $f > $f.tmp && mv $f.tmp $f")
+                    } else {
+                      sure = c.id
+                    }
+                  }
+                }
               }
             }
-            let text = c.label != "" ? c.label : c.subject != "" ? str.editOf(c.subject) : str.newOf(c.kind)
-            Text { text: text; fontSize: 12; maxLines: 1; weight: 1 }
-            Text { text: fmtAgo(c.last, now); fontSize: 10; color: c.last > now - 300 ? green : muted }
           }
         }
         if len(chats) == 0 {
-          Text { text: str.noChats; style: small; color: muted }
+          Text { text: str.noChats; style: small; color: cMuted }
         }
       }
     }
@@ -288,11 +423,11 @@ face "ai hub" {
             align: center
             padding: [10, 6]
             radius: 8 * corners
-            background: alpha(background, tileOpacity)
-            frost: tileFrost
+            background: cPanel
+            frost: sys ? tileFrost : 0
             onTap: terminal("tmux attach -t ${sh(s.name)}", s.name)
-            Text { text: s.name; fontSize: 12; color: s.attached ? green : foreground }
-            Text { text: s.cmd; fontSize: 10; color: muted }
+            Text { text: s.name; fontSize: 12; color: s.attached ? cLive : cFg }
+            Text { text: s.cmd; fontSize: 10; color: cMuted }
           }
         }
       }
@@ -300,8 +435,8 @@ face "ai hub" {
 
     Row {
       gap: 8
-      Button { text: str.newTerm; onTap: terminal("tmux new -A -s ${sh(stamp)}", stamp); weight: 1 }
-      Button { text: str.agents; color: muted; onTap: launcher("agents"); weight: 1 }
+      Button { text: str.newTerm; color: cAccent; onTap: terminal("tmux new -A -s ${sh(stamp)}", stamp); weight: 1 }
+      Button { text: str.agents; color: cMuted; onTap: launcher("agents"); weight: 1 }
     }
 
     Spacer { height: screenInset }
