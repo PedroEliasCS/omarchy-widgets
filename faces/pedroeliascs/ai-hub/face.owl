@@ -1,0 +1,309 @@
+face "ai" {
+  page: 0
+
+  meta {
+    owl: 24
+    description: "A home page for your coding agents: tokens spent today, the chats you can resume with a tap, and the tmux terminals waiting to be reopened."
+    version: "1.0"
+    license: "MIT"
+    category: "dev"
+  }
+
+  requires { pacman: ["jq", "findutils", "tmux", "procps-ng", "sqlite"] }
+
+  strings {
+    en {
+      tokens: "tokens today"
+      chats: "chats"
+      terminals: "terminals"
+      newChat: "new chat"
+      newTerm: "new terminal"
+      agents: "agents"
+      noChats: "no chats yet"
+      newOf: k => "new ${k}"
+      editOf: s => "“${s}”"
+      noTerms: "no saved terminals"
+      running: k => k == 1 ? "1 running" : "${k} running"
+      open: k => k == 1 ? "1 open" : "${k} open"
+      sessions: k => k == 1 ? "1 session" : "${k} sessions"
+    }
+    pt {
+      tokens: "tokens hoje"
+      chats: "conversas"
+      terminals: "terminais"
+      newChat: "nova conversa"
+      newTerm: "novo terminal"
+      agents: "agentes"
+      noChats: "nenhuma conversa ainda"
+      newOf: k => k == "panel" ? "novo painel" : k == "face" ? "nova face" : k == "chat" ? "nova conversa" : "novo ${k}"
+      editOf: s => "“${s}”"
+      noTerms: "nenhum terminal salvo"
+      running: k => k == 1 ? "1 rodando" : "${k} rodando"
+      open: k => k == 1 ? "1 aberta" : "${k} abertas"
+      sessions: k => k == 1 ? "1 sessão" : "${k} sessões"
+    }
+  }
+
+  source now = clock every 30s
+
+  // Today's tokens, from the agents' own session logs, so no API key is needed.
+  // Claude Code counts input + output + cache writes per message, each message once;
+  // each of Codex's sessions reports a running total, so its last line counts.
+  source ai = cmd("""
+    d=$(date -u +%F)
+    claude=$(find ~/.claude/projects -name '*.jsonl' -newermt "$d" 2>/dev/null | xargs -r grep -h "\"timestamp\":\"$d" 2>/dev/null | jq -sc '
+      [.[] | select(.type == "assistant" and .message.usage != null)] | unique_by((.message.id // "") + (.requestId // "")) |
+      {tokens: (map(.message.usage | (.input_tokens // 0) + (.output_tokens // 0) + (.cache_creation_input_tokens // 0)) | add // 0),
+       sessions: (map(.sessionId) | unique | length),
+       hours: [range(24) as $h | map(select((.timestamp[11:13] | tonumber) == $h) | .message.usage.output_tokens // 0) | add // 0]}')
+    [ -n "$claude" ] || claude='{"tokens":0,"sessions":0,"hours":[]}'
+    # codex and opencode each keep their own totals in SQLite, counted for threads touched today
+    t0=$(date -d 00:00 +%s)
+    cxdb=$(ls -t ~/.codex/state_*.sqlite 2>/dev/null | head -1)
+    codex='{"tokens":0,"sessions":0}'
+    if [ -n "$cxdb" ]; then
+      codex=$(sqlite3 -readonly "$cxdb" "select json_object('tokens',coalesce(sum(tokens_used),0),'sessions',count(*))
+        from threads where archived=0 and max(updated_at,recency_at) >= $t0;" 2>/dev/null)
+      [ -n "$codex" ] || codex='{"tokens":0,"sessions":0}'
+    fi
+    ocdb=~/.local/share/opencode/opencode.db
+    oc='{"tokens":0,"sessions":0}'
+    if [ -f "$ocdb" ]; then
+      oc=$(sqlite3 -readonly "$ocdb" "select json_object('tokens',coalesce(sum(tokens_input+tokens_output+tokens_cache_write),0),'sessions',count(*))
+        from session_v2 where parent_id is null and time_updated/1000 >= $t0;" 2>/dev/null)
+      [ -n "$oc" ] || oc='{"tokens":0,"sessions":0}'
+    fi
+    running=$(( $(pgrep -x claude | wc -l) + $(pgrep -x codex | wc -l) + $(pgrep -x opencode | wc -l) ))
+    printf '{"claude":%s,"codex":%s,"opencode":%s,"running":%s}\n' "$claude" "$codex" "$oc" "$running"
+  """) every 2m json timeout 30s
+
+  // The chats themselves: see the "conversas" widget for how these logs are read.
+  source h = cmd("""
+    now=$(date +%s); day=$(date -d 00:00 +%s)
+    cl='[]'
+    if [ -f ~/.claude/history.jsonl ]; then
+      mt=$(find ~/.claude/projects -name '*.jsonl' -printf '%f %T@\n' 2>/dev/null | jq -Rsc '
+        split("\n") | map(select(length > 0) | split(" ") | {key: (.[0] | sub("\\.jsonl$"; "")), value: (.[1] | tonumber | floor)}) | from_entries')
+      [ -n "$mt" ] || mt='{}'
+      cl=$(jq -sc --argjson mt "$mt" --arg home "$HOME" '
+        def short: gsub("\\s+"; " ") | sub("^ +"; "") | sub(" +$"; "");
+        def head: split(". Read README.md")[0] | split("\n")[0] | .[0:150];
+        [.[] | select(.display != null and .sessionId != null)]
+        | group_by(.sessionId)
+        | map(
+            (sort_by(.timestamp)) as $ps
+            | ([$ps[].display | short]) as $t
+            | ([$t[] | select(startswith("Read README.md") or startswith("I want to change the ") or startswith("/") | not)]) as $real
+            | ($t[0] | ascii_downcase) as $t0
+            | (if ($t0 | test("home-screen widget|widget \"")) then "widget"
+               elif ($t0 | test("app strip|strip \"")) then "strip"
+               elif ($t0 | test("panel")) then "panel"
+               elif ($t0 | test("face")) then "face"
+               elif ($t0 | test("key bar|keybar")) then "keybar"
+               elif ($t0 | test("an app|app \"")) then "app"
+               else "chat" end) as $kind
+            | (if ($t[0] | startswith("I want to change the "))
+               then (($t[0] | capture("\"(?<n>[^\"]+)\"") // {n: ""}).n) else "" end) as $subject
+            | {
+                agent: "claude", id: $ps[0].sessionId, dir: ($ps[0].project // $home),
+                n: ($ps | length), start: ($ps[0].timestamp / 1000 | floor),
+                last: (($mt[$ps[0].sessionId] // ($ps[-1].timestamp / 1000)) | floor),
+                kind: $kind, subject: $subject,
+                label: (if ($real | length) > 0 then ($real[0] | head) else "" end)
+              })' ~/.claude/history.jsonl)
+    fi
+    # codex and opencode keep their threads in SQLite files of their own
+    cxdb=$(ls -t ~/.codex/state_*.sqlite 2>/dev/null | head -1)
+    cx='[]'
+    if [ -n "$cxdb" ]; then
+      cx=$(sqlite3 -readonly "$cxdb" "select json_group_array(json_object(
+        'agent','codex','id',id,'dir',cwd,'n',0,'kind','chat','subject','',
+        'start',created_at,'last',max(updated_at,recency_at),
+        'label',substr(coalesce(nullif(title,''),nullif(first_user_message,''),''),1,150)))
+        from threads where archived=0;" 2>/dev/null)
+      [ -n "$cx" ] || cx='[]'
+    fi
+    ocdb=~/.local/share/opencode/opencode.db
+    oc='[]'
+    if [ -f "$ocdb" ]; then
+      oc=$(sqlite3 -readonly "$ocdb" "select json_group_array(json_object(
+        'agent','opencode','id',id,'dir',directory,'n',0,'kind','chat','subject','',
+        'start',time_created/1000,'last',time_updated/1000,
+        'label',substr(coalesce(nullif(title,''),slug),1,150)))
+        from session_v2 where parent_id is null and time_archived is null;" 2>/dev/null)
+      [ -n "$oc" ] || oc='[]'
+    fi
+    jq -nc --argjson cl "$cl" --argjson cx "$cx" --argjson oc "$oc" --argjson now "$now" --arg home "$HOME" '
+      ($cl + $cx + $oc) | map(select(.id != "")) | sort_by(-.last)
+      | {total: length, live: ([.[] | select(.last > $now - 300)] | length),
+         dir: (.[0].dir // $home), sessions: (.[0:30])}'
+  """) every 60s json timeout 30s
+
+  // tmux keeps a terminal alive after its window closes, so it can be reopened.
+  source t = cmd("""
+    ls=$(tmux ls -F '{"name":"#{session_name}","activity":#{session_activity},"attached":#{session_attached}}' 2>/dev/null)
+    panes=$(tmux list-panes -a -F '{"name":"#{session_name}","dir":"#{pane_current_path}","cmd":"#{pane_current_command}"}' 2>/dev/null)
+    wins=$(pgrep -c -x foot 2>/dev/null || echo 0)
+    p=$(printf '%s' "$panes" | jq -sc '.' 2>/dev/null)
+    [ -n "$p" ] || p='[]'
+    printf '%s' "$ls" | jq -sc --argjson p "$p" --argjson wins "${wins:-0}" --arg home "$HOME" '
+      ([$p[] | {key: .name, value: {dir: .dir, cmd: .cmd}}] | from_entries) as $m
+      | map(. + {attached: (.attached != 0), dir: ($m[.name].dir // $home), cmd: ($m[.name].cmd // "bash")})
+      | sort_by(-.activity)
+      | {count: length, windows: $wins, sessions: .}'
+  """) every 30s json timeout 20s
+
+  let chats = h.sessions ?? []
+  let terms = t.sessions ?? []
+  let tokens = (ai.claude.tokens ?? 0) + (ai.codex.tokens ?? 0) + (ai.opencode.tokens ?? 0)
+  let hours = ai.claude.hours ?? []
+  let wide = (tileWidth ?? 0) > (tileHeight ?? 1)
+  let stamp = fmtTime(now, "HHmm")
+
+  component Card(label, value, note, tint = foreground) {
+    Column {
+      gap: 1
+      padding: [12, 10]
+      radius: 12 * corners
+      background: alpha(background, tileOpacity)
+      frost: tileFrost
+      Text { text: label; style: label; color: muted }
+      Text { text: value; style: title; color: tint }
+      Text { text: note; fontSize: 11; color: muted; maxLines: 1 }
+    }
+  }
+
+  background: linear(0, 0, 0, 1, [alpha(background, 0.82), alpha(background, 0.45)])
+
+  Column {
+    gap: 10
+    padding: [14, 8]
+
+    Row {
+      align: bottom
+      gap: 8
+      Text { text: "ai"; style: huge; weight: 1 }
+      Text { text: fmtTime(now, "EEE d MMM · HH:mm"); style: small; color: muted }
+    }
+
+    // tokens spent today, with claude's output per hour behind it
+    Column {
+      gap: 4
+      padding: [12, 10]
+      radius: 12 * corners
+      background: alpha(background, tileOpacity)
+      frost: tileFrost
+      Row {
+        align: bottom
+        gap: 8
+        Text { text: str.tokens; style: label; color: muted; weight: 1 }
+        if (ai.running ?? 0) > 0 { Text { text: str.running(ai.running); fontSize: 11; color: green } }
+      }
+      Text { text: fmtNum(tokens, {compact: true}); style: huge; color: accent }
+      Sparkline { values: hours; color: accent; area: true; fill: width; height: 36 }
+      Row {
+        gap: 12
+        Text { text: "claude ${fmtNum(ai.claude.tokens ?? 0, {compact: true})}"; fontSize: 11; color: muted }
+        if (ai.codex.tokens ?? 0) > 0 { Text { text: "codex ${fmtNum(ai.codex.tokens, {compact: true})}"; fontSize: 11; color: muted } }
+        if (ai.opencode.tokens ?? 0) > 0 { Text { text: "opencode ${fmtNum(ai.opencode.tokens, {compact: true})}"; fontSize: 11; color: muted } }
+      }
+    }
+
+    Row {
+      gap: 10
+      Card {
+        label: str.chats
+        value: "${h.total ?? 0}"
+        note: (h.live ?? 0) > 0 ? str.running(h.live) : str.sessions(h.total ?? 0)
+        tint: (h.live ?? 0) > 0 ? green : foreground
+        weight: 1
+      }
+      Card {
+        label: str.terminals
+        value: "${t.count ?? 0}"
+        note: str.open(t.windows ?? 0)
+        weight: 1
+      }
+    }
+
+    // the chats themselves: a tap puts you back in one
+    Column {
+      weight: 1
+      gap: 6
+      padding: [12, 10]
+      radius: 12 * corners
+      background: alpha(background, tileOpacity)
+      frost: tileFrost
+      Row {
+        align: center
+        gap: 8
+        Text { text: str.chats; style: label; color: muted; weight: 1 }
+        Text {
+          text: str.newChat
+          fontSize: 11
+          color: accent
+          padding: [6, 2]
+          onTap: terminal("cd ${sh(h.dir)} && claude", "claude")
+        }
+      }
+      Column {
+        lazy: true
+        weight: 1
+        gap: 5
+        for c in chats key c.id {
+          Row {
+            gap: 8
+            align: center
+            padding: [8, 6]
+            radius: 8 * corners
+            background: alpha(foreground, 0.06)
+            onTap: {
+              if c.agent == "codex" {
+                terminal("cd ${sh(c.dir)} && codex resume ${sh(c.id)}", "codex")
+              } else if c.agent == "opencode" {
+                terminal("cd ${sh(c.dir)} && opencode --session ${sh(c.id)}", "opencode")
+              } else {
+                terminal("cd ${sh(c.dir)} && claude --resume ${sh(c.id)}", "claude")
+              }
+            }
+            let text = c.label != "" ? c.label : c.subject != "" ? str.editOf(c.subject) : str.newOf(c.kind)
+            Text { text: text; fontSize: 12; maxLines: 1; weight: 1 }
+            Text { text: fmtAgo(c.last, now); fontSize: 10; color: c.last > now - 300 ? green : muted }
+          }
+        }
+        if len(chats) == 0 {
+          Text { text: str.noChats; style: small; color: muted }
+        }
+      }
+    }
+
+    // terminals waiting to be reopened
+    if len(terms) > 0 {
+      Row {
+        gap: 6
+        scroll: true
+        for s in take(terms, 8) key s.name {
+          Row {
+            gap: 5
+            align: center
+            padding: [10, 6]
+            radius: 8 * corners
+            background: alpha(background, tileOpacity)
+            frost: tileFrost
+            onTap: terminal("tmux attach -t ${sh(s.name)}", s.name)
+            Text { text: s.name; fontSize: 12; color: s.attached ? green : foreground }
+            Text { text: s.cmd; fontSize: 10; color: muted }
+          }
+        }
+      }
+    }
+
+    Row {
+      gap: 8
+      Button { text: str.newTerm; onTap: terminal("tmux new -A -s ${sh(stamp)}", stamp); weight: 1 }
+      Button { text: str.agents; color: muted; onTap: launcher("agents"); weight: 1 }
+    }
+
+    Spacer { height: screenInset }
+  }
+}
