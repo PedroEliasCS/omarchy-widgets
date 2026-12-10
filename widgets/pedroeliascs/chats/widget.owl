@@ -147,6 +147,28 @@ widget "chats" {
       themeHead: "tema"
       themeName: n => n == "system" ? "sistema (segue il launcher)" : n == "paper" ? "carta" : n == "forest" ? "foresta" : n == "sunset" ? "tramonto" : n
     }
+    ru {
+      title: "чаты"
+      screenTitle: "чаты с ИИ"
+      today: k => "сегодня ${k}"
+      live: "активен"
+      none: "чатов пока нет"
+      notFound: "ничего не найдено"
+      new: "новый"
+      search: "поиск…"
+      summary: (c, t) => "${c} чатов · ${t} сегодня"
+      msgs: k => "${k} сообщ."
+      fav: "в избранное"
+      unfav: "убрать из избранного"
+      copyId: "копировать id"
+      del: "скрыть"
+      delSure: "скрыть? нажмите ещё раз"
+      restore: k => k == 0 ? "скрытых чатов нет" : "вернуть скрытые (${k})"
+      themeHead: "тема"
+      themeName: n => n == "system" ? "система (как в лаунчере)" : n == "paper" ? "бумага" : n == "forest" ? "лес" : n == "sunset" ? "закат" : n
+      newOf: k => "новый ${k}"
+      editOf: s => "правка «${s}»"
+    }
   }
 
   source now = clock every 30s

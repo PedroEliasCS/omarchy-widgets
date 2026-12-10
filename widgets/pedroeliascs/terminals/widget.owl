@@ -87,6 +87,18 @@ widget "terminals" {
       sure: "terminare?"
       count: k => k == 1 ? "1 sessione" : "${k} sessioni"
     }
+    ru {
+      title: "терминалы"
+      none: "нет сохранённых терминалов"
+      hint: "кнопка «новый» открывает терминал, переживающий закрытие"
+      new: "новый"
+      newNamed: "дайте имя…"
+      windows: k => "открыто окон: ${k}"
+      live: "подключён"
+      end: "завершить"
+      sure: "завершить?"
+      count: k => "сессий: ${k}"
+    }
   }
 
   source now = clock every 30s

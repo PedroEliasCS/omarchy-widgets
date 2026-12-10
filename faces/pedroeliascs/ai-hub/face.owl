@@ -144,6 +144,28 @@ face "ai hub" {
       themeHead: "tema"
       themeName: n => n == "system" ? "sistema (segue il launcher)" : n == "paper" ? "carta" : n == "forest" ? "foresta" : n == "sunset" ? "tramonto" : n
     }
+    ru {
+      tokens: "токены сегодня"
+      chats: "чаты"
+      terminals: "терминалы"
+      newChat: "новый чат"
+      newTerm: "новый терминал"
+      agents: "агенты"
+      noChats: "чатов пока нет"
+      running: k => "работает: ${k}"
+      open: k => "открыто: ${k}"
+      sessions: k => "сессий: ${k}"
+      fav: "в избранное"
+      unfav: "убрать из избранного"
+      copyId: "копировать id"
+      del: "скрыть"
+      delSure: "скрыть? нажмите ещё раз"
+      restore: k => k == 0 ? "скрытых чатов нет" : "вернуть скрытые (${k})"
+      themeHead: "тема"
+      themeName: n => n == "system" ? "система (как в лаунчере)" : n == "paper" ? "бумага" : n == "forest" ? "лес" : n == "sunset" ? "закат" : n
+      newOf: k => "новый ${k}"
+      editOf: s => "правка «${s}»"
+    }
   }
 
   source now = clock every 30s
