@@ -7,7 +7,7 @@ widget "terminals" {
   meta {
     owl: 16
     description: "Your terminal sessions, kept alive by tmux: a tap reopens one where you left it, with its program still running. Shows what each one is running and where."
-    version: "1.0.1"
+    version: "1.1.0"
     license: "MIT"
     category: "dev"
   }
@@ -38,6 +38,54 @@ widget "terminals" {
       end: "encerrar"
       sure: "encerrar?"
       count: k => k == 1 ? "1 sessão" : "${k} sessões"
+    }
+    es {
+      title: "terminales"
+      none: "ninguna terminal guardada"
+      hint: "el botón nueva abre una que sobrevive al cerrar"
+      new: "nueva"
+      newNamed: "ponle un nombre…"
+      windows: k => k == 1 ? "1 ventana abierta" : "${k} ventanas abiertas"
+      live: "en uso"
+      end: "cerrar"
+      sure: "¿cerrar?"
+      count: k => k == 1 ? "1 sesión" : "${k} sesiones"
+    }
+    fr {
+      title: "terminaux"
+      none: "aucun terminal enregistré"
+      hint: "le bouton nouveau en ouvre un qui survit à la fermeture"
+      new: "nouveau"
+      newNamed: "donnez un nom…"
+      windows: k => k == 1 ? "1 fenêtre ouverte" : "${k} fenêtres ouvertes"
+      live: "utilisé"
+      end: "terminer"
+      sure: "terminer ?"
+      count: k => k == 1 ? "1 session" : "${k} sessions"
+    }
+    de {
+      title: "Terminals"
+      none: "keine gespeicherten Terminals"
+      hint: "„neu“ startet eines, das das Schließen überlebt"
+      new: "neu"
+      newNamed: "Name vergeben…"
+      windows: k => k == 1 ? "1 Fenster offen" : "${k} Fenster offen"
+      live: "verbunden"
+      end: "beenden"
+      sure: "beenden?"
+      count: k => k == 1 ? "1 Sitzung" : "${k} Sitzungen"
+    }
+    it {
+      title: "terminali"
+      none: "nessun terminale salvato"
+      hint: "il pulsante nuovo ne apre uno che sopravvive alla chiusura"
+      new: "nuovo"
+      newNamed: "dagli un nome…"
+      windows: k => k == 1 ? "1 finestra aperta" : "${k} finestre aperte"
+      live: "in uso"
+      end: "termina"
+      sure: "terminare?"
+      count: k => k == 1 ? "1 sessione" : "${k} sessioni"
     }
   }
 

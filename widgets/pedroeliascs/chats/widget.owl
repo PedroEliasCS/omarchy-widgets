@@ -31,8 +31,8 @@ widget "chats" {
       fav: "favorite"
       unfav: "remove favorite"
       copyId: "copy id"
-      del: "delete"
-      delSure: "delete? tap again"
+      del: "hide"
+      delSure: "hide? tap again"
       restore: k => k == 0 ? "no hidden chats" : "restore hidden (${k})"
       themeHead: "theme"
       themeName: n => n == "system" ? "system (follows the launcher)" : n
@@ -53,11 +53,99 @@ widget "chats" {
       fav: "favoritar"
       unfav: "tirar dos favoritos"
       copyId: "copiar id"
-      del: "apagar"
-      delSure: "apagar? toque de novo"
+      del: "ocultar"
+      delSure: "ocultar? toque de novo"
       restore: k => k == 0 ? "nenhuma conversa oculta" : "restaurar ocultas (${k})"
       themeHead: "tema"
       themeName: n => n == "system" ? "sistema (segue o launcher)" : n == "paper" ? "papel" : n == "forest" ? "floresta" : n == "sunset" ? "pôr do sol" : n
+    }
+    es {
+      title: "conversaciones"
+      screenTitle: "conversaciones con la IA"
+      today: k => "hoy ${k}"
+      live: "activa"
+      none: "aún no hay conversaciones"
+      notFound: "nada encontrado"
+      new: "nueva"
+      search: "buscar…"
+      newOf: k => "nuevo ${k}"
+      editOf: s => "editar “${s}”"
+      summary: (c, t) => "${c} conversaciones · ${t} hoy"
+      msgs: k => k == 1 ? "1 msj" : "${k} msjs"
+      fav: "favorito"
+      unfav: "quitar de favoritos"
+      copyId: "copiar id"
+      del: "ocultar"
+      delSure: "¿ocultar? toca otra vez"
+      restore: k => k == 0 ? "ninguna conversación oculta" : "restaurar ocultas (${k})"
+      themeHead: "tema"
+      themeName: n => n == "system" ? "sistema (sigue al launcher)" : n == "paper" ? "papel" : n == "forest" ? "bosque" : n == "sunset" ? "atardecer" : n
+    }
+    fr {
+      title: "conversations"
+      screenTitle: "conversations avec l’IA"
+      today: k => "${k} aujourd’hui"
+      live: "active"
+      none: "aucune conversation"
+      notFound: "rien trouvé"
+      new: "nouvelle"
+      search: "rechercher…"
+      newOf: k => "nouveau ${k}"
+      editOf: s => "modifier « ${s} »"
+      summary: (c, t) => "${c} conversations · ${t} aujourd’hui"
+      msgs: k => k == 1 ? "1 msg" : "${k} msgs"
+      fav: "mettre en favori"
+      unfav: "retirer des favoris"
+      copyId: "copier l’id"
+      del: "masquer"
+      delSure: "masquer ? touchez encore"
+      restore: k => k == 0 ? "aucune conversation masquée" : "rétablir les masquées (${k})"
+      themeHead: "thème"
+      themeName: n => n == "system" ? "système (suit le launcher)" : n == "paper" ? "papier" : n == "forest" ? "forêt" : n == "sunset" ? "crépuscule" : n
+    }
+    de {
+      title: "Chats"
+      screenTitle: "Chats mit der KI"
+      today: k => "${k} heute"
+      live: "aktiv"
+      none: "noch keine Chats"
+      notFound: "nichts gefunden"
+      new: "neu"
+      search: "suchen…"
+      newOf: k => "neu: ${k}"
+      editOf: s => "„${s}“ bearbeiten"
+      summary: (c, t) => "${c} Chats · ${t} heute"
+      msgs: k => k == 1 ? "1 Nachr." : "${k} Nachr."
+      fav: "favorisieren"
+      unfav: "aus Favoriten entfernen"
+      copyId: "ID kopieren"
+      del: "ausblenden"
+      delSure: "ausblenden? nochmal tippen"
+      restore: k => k == 0 ? "keine ausgeblendeten Chats" : "Ausgeblendete zurückholen (${k})"
+      themeHead: "Design"
+      themeName: n => n == "system" ? "System (folgt dem Launcher)" : n == "paper" ? "Papier" : n == "forest" ? "Wald" : n == "sunset" ? "Sonnenuntergang" : n
+    }
+    it {
+      title: "chat"
+      screenTitle: "chat con l’IA"
+      today: k => "${k} oggi"
+      live: "attiva"
+      none: "ancora nessuna chat"
+      notFound: "nessun risultato"
+      new: "nuova"
+      search: "cerca…"
+      newOf: k => "nuovo ${k}"
+      editOf: s => "modifica “${s}”"
+      summary: (c, t) => "${c} chat · ${t} oggi"
+      msgs: k => k == 1 ? "1 msg" : "${k} msg"
+      fav: "preferito"
+      unfav: "togli dai preferiti"
+      copyId: "copia id"
+      del: "nascondi"
+      delSure: "nascondere? tocca ancora"
+      restore: k => k == 0 ? "nessuna chat nascosta" : "ripristina nascoste (${k})"
+      themeHead: "tema"
+      themeName: n => n == "system" ? "sistema (segue il launcher)" : n == "paper" ? "carta" : n == "forest" ? "foresta" : n == "sunset" ? "tramonto" : n
     }
   }
 
@@ -264,7 +352,7 @@ widget "chats" {
                   padding: [8, 6]
                   onTap: {
                     gear = false
-                    run("f=~/.config/omalauncher/ai-hub.json; [ -s $f ] || echo '{}' > $f; jq --arg t ${sh(n)} '.theme = $t' $f > $f.tmp && mv $f.tmp $f")
+                    run("f=~/.config/omalauncher/ai-hub.json; [ -s $f ] || echo '{}' > $f; jq --arg t ${sh(n)} '.theme = $t' $f > $f.tmp && mv $f.tmp $f; for w in 00-ai-hub 40-chats; do owl-send ~/.config/omalauncher/widgets/$w.owl refresh; done 2>/dev/null")
                   }
                   Text { text: themeName == n ? "✓" : ""; fontSize: 12; color: cAccent; width: 14 }
                   Text { text: str.themeName(n); fontSize: 13; color: cFg }
@@ -273,7 +361,7 @@ widget "chats" {
               Text { text: str.restore(len(hidden)); fontSize: 13; color: len(hidden) > 0 ? cFg : cMuted; padding: [8, 8]
                 onTap: {
                   gear = false
-                  run("f=~/.config/omalauncher/ai-hub.json; [ -s $f ] || echo '{}' > $f; jq '.hidden = []' $f > $f.tmp && mv $f.tmp $f")
+                  run("f=~/.config/omalauncher/ai-hub.json; [ -s $f ] || echo '{}' > $f; jq '.hidden = []' $f > $f.tmp && mv $f.tmp $f; for w in 00-ai-hub 40-chats; do owl-send ~/.config/omalauncher/widgets/$w.owl refresh; done 2>/dev/null")
                 }
               }
             }
@@ -351,7 +439,7 @@ widget "chats" {
                   fontSize: 14; color: cFg; padding: [10, 8]
                   onTap: {
                     menu = ""
-                    run("f=~/.config/omalauncher/ai-hub.json; [ -s $f ] || echo '{}' > $f; jq --arg id ${sh(s.id)} '.favs = (if ((.favs // []) | index($id)) then (.favs - [$id]) else ((.favs // []) + [$id]) end)' $f > $f.tmp && mv $f.tmp $f")
+                    run("f=~/.config/omalauncher/ai-hub.json; [ -s $f ] || echo '{}' > $f; jq --arg id ${sh(s.id)} '.favs = (if ((.favs // []) | index($id)) then (.favs - [$id]) else ((.favs // []) + [$id]) end)' $f > $f.tmp && mv $f.tmp $f; for w in 00-ai-hub 40-chats; do owl-send ~/.config/omalauncher/widgets/$w.owl refresh; done 2>/dev/null")
                   }
                 }
                 Text { text: str.copyId; fontSize: 14; color: cFg; padding: [10, 8]; onTap: { copy(s.id); menu = "" } }
@@ -362,7 +450,7 @@ widget "chats" {
                     if sure == s.id {
                       menu = ""
                       sure = ""
-                      run("f=~/.config/omalauncher/ai-hub.json; [ -s $f ] || echo '{}' > $f; jq --arg id ${sh(s.id)} '.hidden = (((.hidden // []) + [$id]) | unique) | .favs = ((.favs // []) - [$id])' $f > $f.tmp && mv $f.tmp $f")
+                      run("f=~/.config/omalauncher/ai-hub.json; [ -s $f ] || echo '{}' > $f; jq --arg id ${sh(s.id)} '.hidden = (((.hidden // []) + [$id]) | unique) | .favs = ((.favs // []) - [$id])' $f > $f.tmp && mv $f.tmp $f; for w in 00-ai-hub 40-chats; do owl-send ~/.config/omalauncher/widgets/$w.owl refresh; done 2>/dev/null")
                     } else {
                       sure = s.id
                     }

@@ -28,8 +28,8 @@ face "ai hub" {
       fav: "favorite"
       unfav: "remove favorite"
       copyId: "copy id"
-      del: "delete"
-      delSure: "delete? tap again"
+      del: "hide"
+      delSure: "hide? tap again"
       restore: k => k == 0 ? "no hidden chats" : "restore hidden (${k})"
       themeHead: "theme"
       themeName: n => n == "system" ? "system (follows the launcher)" : n
@@ -50,11 +50,99 @@ face "ai hub" {
       fav: "favoritar"
       unfav: "tirar dos favoritos"
       copyId: "copiar id"
-      del: "apagar"
-      delSure: "apagar? toque de novo"
+      del: "ocultar"
+      delSure: "ocultar? toque de novo"
       restore: k => k == 0 ? "nenhuma conversa oculta" : "restaurar ocultas (${k})"
       themeHead: "tema"
       themeName: n => n == "system" ? "sistema (segue o launcher)" : n == "paper" ? "papel" : n == "forest" ? "floresta" : n == "sunset" ? "pôr do sol" : n
+    }
+    es {
+      tokens: "tokens hoy"
+      chats: "conversaciones"
+      terminals: "terminales"
+      newChat: "nueva conversación"
+      newTerm: "nueva terminal"
+      agents: "agentes"
+      noChats: "aún no hay conversaciones"
+      newOf: k => "nuevo ${k}"
+      editOf: s => "editar “${s}”"
+      running: k => k == 1 ? "1 activa" : "${k} activas"
+      open: k => k == 1 ? "1 abierta" : "${k} abiertas"
+      sessions: k => k == 1 ? "1 sesión" : "${k} sesiones"
+      fav: "favorito"
+      unfav: "quitar de favoritos"
+      copyId: "copiar id"
+      del: "ocultar"
+      delSure: "¿ocultar? toca otra vez"
+      restore: k => k == 0 ? "ninguna conversación oculta" : "restaurar ocultas (${k})"
+      themeHead: "tema"
+      themeName: n => n == "system" ? "sistema (sigue al launcher)" : n == "paper" ? "papel" : n == "forest" ? "bosque" : n == "sunset" ? "atardecer" : n
+    }
+    fr {
+      tokens: "tokens aujourd’hui"
+      chats: "conversations"
+      terminals: "terminaux"
+      newChat: "nouvelle conversation"
+      newTerm: "nouveau terminal"
+      agents: "agents"
+      noChats: "aucune conversation"
+      newOf: k => "nouveau ${k}"
+      editOf: s => "modifier « ${s} »"
+      running: k => k == 1 ? "1 active" : "${k} actives"
+      open: k => k == 1 ? "1 ouvert" : "${k} ouverts"
+      sessions: k => k == 1 ? "1 session" : "${k} sessions"
+      fav: "mettre en favori"
+      unfav: "retirer des favoris"
+      copyId: "copier l’id"
+      del: "masquer"
+      delSure: "masquer ? touchez encore"
+      restore: k => k == 0 ? "aucune conversation masquée" : "rétablir les masquées (${k})"
+      themeHead: "thème"
+      themeName: n => n == "system" ? "système (suit le launcher)" : n == "paper" ? "papier" : n == "forest" ? "forêt" : n == "sunset" ? "crépuscule" : n
+    }
+    de {
+      tokens: "Tokens heute"
+      chats: "Chats"
+      terminals: "Terminals"
+      newChat: "neuer Chat"
+      newTerm: "neues Terminal"
+      agents: "Agenten"
+      noChats: "noch keine Chats"
+      newOf: k => "neu: ${k}"
+      editOf: s => "„${s}“ bearbeiten"
+      running: k => "${k} aktiv"
+      open: k => k == 1 ? "1 offen" : "${k} offen"
+      sessions: k => k == 1 ? "1 Sitzung" : "${k} Sitzungen"
+      fav: "favorisieren"
+      unfav: "aus Favoriten entfernen"
+      copyId: "ID kopieren"
+      del: "ausblenden"
+      delSure: "ausblenden? nochmal tippen"
+      restore: k => k == 0 ? "keine ausgeblendeten Chats" : "Ausgeblendete zurückholen (${k})"
+      themeHead: "Design"
+      themeName: n => n == "system" ? "System (folgt dem Launcher)" : n == "paper" ? "Papier" : n == "forest" ? "Wald" : n == "sunset" ? "Sonnenuntergang" : n
+    }
+    it {
+      tokens: "token oggi"
+      chats: "chat"
+      terminals: "terminali"
+      newChat: "nuova chat"
+      newTerm: "nuovo terminale"
+      agents: "agenti"
+      noChats: "ancora nessuna chat"
+      newOf: k => "nuovo ${k}"
+      editOf: s => "modifica “${s}”"
+      running: k => k == 1 ? "1 attiva" : "${k} attive"
+      open: k => k == 1 ? "1 aperto" : "${k} aperti"
+      sessions: k => k == 1 ? "1 sessione" : "${k} sessioni"
+      fav: "preferito"
+      unfav: "togli dai preferiti"
+      copyId: "copia id"
+      del: "nascondi"
+      delSure: "nascondere? tocca ancora"
+      restore: k => k == 0 ? "nessuna chat nascosta" : "ripristina nascoste (${k})"
+      themeHead: "tema"
+      themeName: n => n == "system" ? "sistema (segue il launcher)" : n == "paper" ? "carta" : n == "forest" ? "foresta" : n == "sunset" ? "tramonto" : n
     }
   }
 
@@ -69,15 +157,18 @@ face "ai hub" {
   // Claude Code counts input + output + cache writes per message, each message once;
   // each of Codex's sessions reports a running total, so its last line counts.
   source ai = cmd("""
-    d=$(date -u +%F)
-    claude=$(find ~/.claude/projects -name '*.jsonl' -newermt "$d" 2>/dev/null | xargs -r grep -h "\"timestamp\":\"$d" 2>/dev/null | jq -sc '
-      [.[] | select(.type == "assistant" and .message.usage != null)] | unique_by((.message.id // "") + (.requestId // "")) |
+    # "today" is the phone's own day: from local midnight, with the hours shifted to local time
+    t0=$(date -d 00:00 +%s)
+    d=$(date -d 00:00 '+%F %T')
+    s=$(date -u -d "@$t0" +%FT%T)
+    oh=$((10#$(date +%z | cut -c2-3))); [ "$(date +%z | cut -c1)" = - ] && oh=$((-oh))
+    claude=$(find ~/.claude/projects -name '*.jsonl' -newermt "$d" 2>/dev/null | xargs -r grep -h '"timestamp":"' 2>/dev/null | jq -sc --arg s "$s" --argjson oh "$oh" '
+      [.[] | select(.type == "assistant" and .message.usage != null and .timestamp >= $s)] | unique_by((.message.id // "") + (.requestId // "")) |
       {tokens: (map(.message.usage | (.input_tokens // 0) + (.output_tokens // 0) + (.cache_creation_input_tokens // 0)) | add // 0),
        sessions: (map(.sessionId) | unique | length),
-       hours: [range(24) as $h | map(select((.timestamp[11:13] | tonumber) == $h) | .message.usage.output_tokens // 0) | add // 0]}')
+       hours: [range(24) as $h | map(select((((.timestamp[11:13] | tonumber) + $oh + 24) % 24) == $h) | .message.usage.output_tokens // 0) | add // 0]}')
     [ -n "$claude" ] || claude='{"tokens":0,"sessions":0,"hours":[]}'
     # codex and opencode each keep their own totals in SQLite, counted for threads touched today
-    t0=$(date -d 00:00 +%s)
     cxdb=$(ls -t ~/.codex/state_*.sqlite 2>/dev/null | head -1)
     codex='{"tokens":0,"sessions":0}'
     if [ -n "$cxdb" ]; then
@@ -258,7 +349,7 @@ face "ai hub" {
                 padding: [8, 6]
                 onTap: {
                   gear = false
-                  run("f=~/.config/omalauncher/ai-hub.json; [ -s $f ] || echo '{}' > $f; jq --arg t ${sh(n)} '.theme = $t' $f > $f.tmp && mv $f.tmp $f")
+                  run("f=~/.config/omalauncher/ai-hub.json; [ -s $f ] || echo '{}' > $f; jq --arg t ${sh(n)} '.theme = $t' $f > $f.tmp && mv $f.tmp $f; for w in 00-ai-hub 40-chats; do owl-send ~/.config/omalauncher/widgets/$w.owl refresh; done 2>/dev/null")
                 }
                 Text { text: themeName == n ? "✓" : ""; fontSize: 12; color: cAccent; width: 14 }
                 Text { text: str.themeName(n); fontSize: 13; color: cFg }
@@ -267,7 +358,7 @@ face "ai hub" {
             Text { text: str.restore(len(hidden)); fontSize: 13; color: len(hidden) > 0 ? cFg : cMuted; padding: [8, 8]
               onTap: {
                 gear = false
-                run("f=~/.config/omalauncher/ai-hub.json; [ -s $f ] || echo '{}' > $f; jq '.hidden = []' $f > $f.tmp && mv $f.tmp $f")
+                run("f=~/.config/omalauncher/ai-hub.json; [ -s $f ] || echo '{}' > $f; jq '.hidden = []' $f > $f.tmp && mv $f.tmp $f; for w in 00-ai-hub 40-chats; do owl-send ~/.config/omalauncher/widgets/$w.owl refresh; done 2>/dev/null")
               }
             }
           }
@@ -385,7 +476,7 @@ face "ai hub" {
                   fontSize: 14; color: cFg; padding: [10, 8]
                   onTap: {
                     menu = ""
-                    run("f=~/.config/omalauncher/ai-hub.json; [ -s $f ] || echo '{}' > $f; jq --arg id ${sh(c.id)} '.favs = (if ((.favs // []) | index($id)) then (.favs - [$id]) else ((.favs // []) + [$id]) end)' $f > $f.tmp && mv $f.tmp $f")
+                    run("f=~/.config/omalauncher/ai-hub.json; [ -s $f ] || echo '{}' > $f; jq --arg id ${sh(c.id)} '.favs = (if ((.favs // []) | index($id)) then (.favs - [$id]) else ((.favs // []) + [$id]) end)' $f > $f.tmp && mv $f.tmp $f; for w in 00-ai-hub 40-chats; do owl-send ~/.config/omalauncher/widgets/$w.owl refresh; done 2>/dev/null")
                   }
                 }
                 Text { text: str.copyId; fontSize: 14; color: cFg; padding: [10, 8]; onTap: { copy(c.id); menu = "" } }
@@ -396,7 +487,7 @@ face "ai hub" {
                     if sure == c.id {
                       menu = ""
                       sure = ""
-                      run("f=~/.config/omalauncher/ai-hub.json; [ -s $f ] || echo '{}' > $f; jq --arg id ${sh(c.id)} '.hidden = (((.hidden // []) + [$id]) | unique) | .favs = ((.favs // []) - [$id])' $f > $f.tmp && mv $f.tmp $f")
+                      run("f=~/.config/omalauncher/ai-hub.json; [ -s $f ] || echo '{}' > $f; jq --arg id ${sh(c.id)} '.hidden = (((.hidden // []) + [$id]) | unique) | .favs = ((.favs // []) - [$id])' $f > $f.tmp && mv $f.tmp $f; for w in 00-ai-hub 40-chats; do owl-send ~/.config/omalauncher/widgets/$w.owl refresh; done 2>/dev/null")
                     } else {
                       sure = c.id
                     }
