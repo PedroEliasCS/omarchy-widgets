@@ -269,6 +269,9 @@ face "ai hub" {
 
   // The theme: "system" uses the launcher's own colors, so it follows it by default; the others
   // are fixed palettes: background, card, text, muted text, accent, live.
+  // ids of the chats that have a claude, codex or opencode process open right now
+  source runs = cmd("ps -eo args | grep -oE '[0-9a-f]{8}-[0-9a-f-]{27}|ses_[A-Za-z0-9]+' | sort -u | jq -R . | jq -sc ." ) every 15s json timeout 10s
+  let runIds = runs ?? []
   let pals = {
     midnight: [#0f1220, #1a1e33, #e6e9f5, #7c84a8, #7aa2f7, #9ece6a],
     paper: [#f6f3ec, #e9e4d8, #26231d, #8a8372, #b4531f, #3f7d3a],
@@ -295,7 +298,7 @@ face "ai hub" {
   let visible = all.filter(c => !contains(hidden, c.id))
   let chats = flatten([visible.filter(c => contains(favs, c.id)), visible.filter(c => !contains(favs, c.id))])
   let total = (h.total ?? 0) - (len(all) - len(visible))
-  let liveN = len(visible.filter(c => c.last > now - 300))
+  let liveN = len(visible.filter(c => contains(runIds, c.id) || c.last > now - 300))
   let newest = first(visible)
   let terms = t.sessions ?? []
   let tokens = (ai.claude.tokens ?? 0) + (ai.codex.tokens ?? 0) + (ai.opencode.tokens ?? 0)
@@ -458,7 +461,8 @@ face "ai hub" {
               if contains(favs, c.id) { Text { text: "★"; fontSize: 12; color: cAccent } }
               let text = c.label != "" ? c.label : c.subject != "" ? str.editOf(c.subject) : str.newOf(c.kind)
               Text { text: text; fontSize: 12; maxLines: 1; weight: 1; color: cFg }
-              Text { text: fmtAgo(c.last, now); fontSize: 10; color: c.last > now - 300 ? cLive : cMuted }
+              if contains(runIds, c.id) || c.last > now - 300 { Text { text: "●"; fontSize: 10; color: cLive } }
+              Text { text: fmtAgo(c.last, now); fontSize: 10; color: (contains(runIds, c.id) || c.last > now - 300) ? cLive : cMuted }
             }
             Popup {
               visible: menu == c.id

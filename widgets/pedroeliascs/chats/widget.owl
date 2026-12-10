@@ -244,6 +244,9 @@ widget "chats" {
 
   // The theme: "system" uses the launcher's own colors, so it follows it by default; the others
   // are fixed palettes: background, card, text, muted text, accent, live.
+  // ids of the chats that have a claude, codex or opencode process open right now
+  source runs = cmd("ps -eo args | grep -oE '[0-9a-f]{8}-[0-9a-f-]{27}|ses_[A-Za-z0-9]+' | sort -u | jq -R . | jq -sc ." ) every 15s json timeout 10s
+  let runIds = runs ?? []
   let pals = {
     midnight: [#0f1220, #1a1e33, #e6e9f5, #7c84a8, #7aa2f7, #9ece6a],
     paper: [#f6f3ec, #e9e4d8, #26231d, #8a8372, #b4531f, #3f7d3a],
@@ -421,7 +424,8 @@ widget "chats" {
                   Text { text: "${when}${count} · ${tail}"; fontSize: 11; color: cMuted; maxLines: 1 }
                 }
               }
-              Text { text: fmtAgo(s.last, now); fontSize: 11; color: s.last > now - 300 ? cLive : cMuted }
+              if contains(runIds, s.id) || s.last > now - 300 { Text { text: "●"; fontSize: 11; color: cLive } }
+              Text { text: fmtAgo(s.last, now); fontSize: 11; color: (contains(runIds, s.id) || s.last > now - 300) ? cLive : cMuted }
             }
             Popup {
               visible: menu == s.id
