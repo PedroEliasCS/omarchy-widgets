@@ -6,8 +6,8 @@ widget "terminals" {
 
   meta {
     owl: 16
-    description: "Your terminal sessions, kept alive by tmux: a tap reopens one where you left it, with its program still running. Shows what each one is running and where."
-    version: "1.1.0"
+    description: "Your tmux sessions: name them, drag them into the order you like, and a tap reopens one where you left it, with its program still running. Shows what each one runs and where."
+    version: "1.2.0"
     license: "MIT"
     category: "dev"
   }
@@ -26,6 +26,13 @@ widget "terminals" {
       end: "end"
       sure: "end?"
       count: k => k == 1 ? "1 session" : "${k} sessions"
+      rename: "rename"
+      namePh: "new name…"
+      move: "reorder"
+      orgHint: "drag ≡ to reorder"
+      done: "done"
+      cancel: "cancel"
+      autoOrder: "use the automatic order"
     }
     pt {
       title: "terminais"
@@ -38,6 +45,13 @@ widget "terminals" {
       end: "encerrar"
       sure: "encerrar?"
       count: k => k == 1 ? "1 sessão" : "${k} sessões"
+      rename: "renomear"
+      namePh: "novo nome…"
+      move: "organizar"
+      orgHint: "arraste ≡ para reordenar"
+      done: "pronto"
+      cancel: "cancelar"
+      autoOrder: "usar a ordem automática"
     }
     es {
       title: "terminales"
@@ -50,6 +64,13 @@ widget "terminals" {
       end: "cerrar"
       sure: "¿cerrar?"
       count: k => k == 1 ? "1 sesión" : "${k} sesiones"
+      rename: "renombrar"
+      namePh: "nuevo nombre…"
+      move: "reordenar"
+      orgHint: "arrastra ≡ para reordenar"
+      done: "listo"
+      cancel: "cancelar"
+      autoOrder: "usar el orden automático"
     }
     fr {
       title: "terminaux"
@@ -62,6 +83,13 @@ widget "terminals" {
       end: "terminer"
       sure: "terminer ?"
       count: k => k == 1 ? "1 session" : "${k} sessions"
+      rename: "renommer"
+      namePh: "nouveau nom…"
+      move: "réordonner"
+      orgHint: "glissez ≡ pour réordonner"
+      done: "terminé"
+      cancel: "annuler"
+      autoOrder: "utiliser l’ordre automatique"
     }
     de {
       title: "Terminals"
@@ -74,6 +102,13 @@ widget "terminals" {
       end: "beenden"
       sure: "beenden?"
       count: k => k == 1 ? "1 Sitzung" : "${k} Sitzungen"
+      rename: "umbenennen"
+      namePh: "neuer Name…"
+      move: "sortieren"
+      orgHint: "≡ ziehen zum Sortieren"
+      done: "fertig"
+      cancel: "abbrechen"
+      autoOrder: "automatische Reihenfolge"
     }
     it {
       title: "terminali"
@@ -86,6 +121,13 @@ widget "terminals" {
       end: "termina"
       sure: "terminare?"
       count: k => k == 1 ? "1 sessione" : "${k} sessioni"
+      rename: "rinomina"
+      namePh: "nuovo nome…"
+      move: "riordina"
+      orgHint: "trascina ≡ per riordinare"
+      done: "fatto"
+      cancel: "annulla"
+      autoOrder: "usa l’ordine automatico"
     }
     ru {
       title: "терминалы"
@@ -98,6 +140,13 @@ widget "terminals" {
       end: "завершить"
       sure: "завершить?"
       count: k => "сессий: ${k}"
+      rename: "переименовать"
+      namePh: "новое имя…"
+      move: "переставить"
+      orgHint: "тяните ≡, чтобы переставить"
+      done: "готово"
+      cancel: "отмена"
+      autoOrder: "автоматический порядок"
     }
   }
 
@@ -120,11 +169,32 @@ widget "terminals" {
       | {count: length, attached: ([.[] | select(.attached)] | length), windows: $wins, sessions: .}'
   """) every 1m json timeout 20s
 
-  state confirm = ""
+  // Names and a hand-picked order live in the file the chats widget and the ai hub face share,
+  // so a terminal is called the same on all three. The tmux session keeps its own name.
+  source cfg = file("~/.config/omalauncher/ai-hub.json") json
 
-  let sessions = t.sessions ?? []
+  state confirm = ""
+  state menu = ""          // the terminal whose long-press menu is open
+  state edit = ""          // the terminal whose name is being typed
+  state draft = ""         // what's typed there
+  state org = false        // moving terminals around: handles show and drag
+  state grab = ""          // the terminal being dragged
+  state dragged = 0           // how far it's been dragged, in dp
+  state keep = []          // the order it had when organizing started, for cancel
+
+  let all = t.sessions ?? []
+  let names = cfg.termNames ?? {}
+  let manual = cfg.termOrder ?? []
+  let sessions = len(manual) == 0
+    ? all
+    : flatten([all.filter(s => !contains(manual, s.name)), all.filter(s => contains(manual, s.name)).sortBy(s => indexOf(manual, s.name))])
   let fits = clamp(floor(((tileHeight ?? 200) - 74) / 15), 1, 12)
   let stamp = fmtTime(now, "HHmm")
+  // Dragging by a handle: rows between where it was and where it would land make room.
+  let rowH = 66
+  let dragIds = map(sessions, s => s.name)
+  let fromIdx = indexOf(dragIds, grab)
+  let toIdx = fromIdx < 0 ? -1 : clamp(fromIdx + round(dragged / rowH), 0, len(dragIds) - 1)
 
   onTap: screen()
 
@@ -149,7 +219,8 @@ widget "terminals" {
         Row {
           gap: 5
           align: center
-          Text { text: s.name; fontSize: 12; maxLines: 1; color: s.attached ? green : foreground }
+          let custom = get(names, s.name, "")
+          Text { text: custom != "" ? custom : s.name; fontSize: 12; maxLines: 1; color: s.attached ? green : foreground }
           Text { text: s.cmd; fontSize: 11; color: muted; maxLines: 1; weight: 1 }
           Text { text: fmtAgo(s.activity, now); fontSize: 10; color: muted }
         }
@@ -168,53 +239,168 @@ widget "terminals" {
     title: str.title
     Column {
       gap: 8
-      Row {
-        align: center
-        gap: 8
-        Text { text: "${str.count(t.count ?? 0)} · ${str.windows(t.windows ?? 0)}"; style: small; color: muted; weight: 1 }
-        Button { text: str.new; onTap: { close(); terminal("tmux new -A -s ${sh(stamp)}", stamp) } }
-      }
-      Input {
-        placeholder: str.newNamed
-        clear: true
-        onSubmit: { let name = replace(replace(trim(value), ".", "-"), ":", "-"); close(); terminal("tmux new -A -s ${sh(name)}", name) }
+      if org {
+        Row {
+          align: center
+          gap: 8
+          Text { text: str.orgHint; fontSize: 11; color: muted; weight: 1 }
+          Text {
+            text: str.cancel
+            fontSize: 11; color: muted; padding: [8, 6]
+            onTap: {
+              let prev = keep
+              org = false; grab = ""; dragged = 0
+              run("f=~/.config/omalauncher/ai-hub.json; [ -s $f ] || echo '{}' > $f; jq --argjson o ${sh(toJson(prev))} '.termOrder = $o' $f > $f.tmp && mv $f.tmp $f; for w in 00-ai-hub 41-terminals; do owl-send ~/.config/omalauncher/widgets/$w.owl refresh; done 2>/dev/null")
+            }
+          }
+          Button { text: str.done; color: accent; onTap: { org = false; grab = ""; dragged = 0 } }
+        }
+      } else {
+        Row {
+          align: center
+          gap: 8
+          Text { text: "${str.count(t.count ?? 0)} · ${str.windows(t.windows ?? 0)}"; style: small; color: muted; weight: 1 }
+          Button { text: str.new; onTap: { close(); terminal("tmux new -A -s ${sh(stamp)}", stamp) } }
+        }
+        if edit == "" {
+          Input {
+            placeholder: str.newNamed
+            clear: true
+            onSubmit: { let name = replace(replace(trim(value), ".", "-"), ":", "-"); close(); terminal("tmux new -A -s ${sh(name)}", name) }
+          }
+        }
       }
       Column {
         lazy: true
         weight: 1
         gap: 6
-        for s in sessions key s.name {
-          Row {
-            gap: 8
-            align: center
-            padding: [10, 8]
-            radius: 8 * corners
-            background: alpha(foreground, 0.07)
-            onTap: { confirm = ""; close(); terminal("tmux attach -t ${sh(s.name)}", s.name) }
-            Column {
-              weight: 1
-              gap: 2
-              let where = s.short ?? s.dir
+        for s, i in sessions key s.name {
+          // A row dragged by its handle follows the finger, and the rows between it and where it
+          // would land jump aside to show the gap it goes into.
+          let shift = grab == s.name ? dragged : fromIdx < 0 ? 0 : (fromIdx < toIdx && i > fromIdx && i <= toIdx ? -rowH : (toIdx < fromIdx && i >= toIdx && i < fromIdx ? rowH : 0))
+          let custom = get(names, s.name, "")
+          Box {
+            if edit == s.name {
               Row {
-                gap: 6
+                gap: 4
                 align: center
-                Text { text: s.name; style: small; color: s.attached ? green : foreground }
-                if s.attached { Text { text: str.live; fontSize: 10; color: green } }
+                height: 60
+                padding: [10, 8]
+                radius: 8 * corners
+                background: alpha(foreground, 0.07)
+                border: 1
+                borderColor: accent
+                Input {
+                  text: draft
+                  placeholder: str.namePh
+                  weight: 1
+                  focus: true
+                  onChange: draft = value
+                  onSubmit: {
+                    edit = ""
+                    run("f=~/.config/omalauncher/ai-hub.json; [ -s $f ] || echo '{}' > $f; jq --arg id ${sh(s.name)} --argjson n ${sh(toJson(trim(draft)))} 'if ($n | length) > 0 then .termNames = ((.termNames // {}) + {($id): $n}) else .termNames = ((.termNames // {}) | del(.[$id])) end' $f > $f.tmp && mv $f.tmp $f; for w in 00-ai-hub 41-terminals; do owl-send ~/.config/omalauncher/widgets/$w.owl refresh; done 2>/dev/null")
+                  }
+                }
+                Text {
+                  text: "✓"
+                  fontSize: 17; color: accent; padding: [8, 6]
+                  onTap: {
+                    edit = ""
+                    run("f=~/.config/omalauncher/ai-hub.json; [ -s $f ] || echo '{}' > $f; jq --arg id ${sh(s.name)} --argjson n ${sh(toJson(trim(draft)))} 'if ($n | length) > 0 then .termNames = ((.termNames // {}) + {($id): $n}) else .termNames = ((.termNames // {}) | del(.[$id])) end' $f > $f.tmp && mv $f.tmp $f; for w in 00-ai-hub 41-terminals; do owl-send ~/.config/omalauncher/widgets/$w.owl refresh; done 2>/dev/null")
+                  }
+                }
+                Text { text: "✕"; fontSize: 14; color: muted; padding: [8, 6]; onTap: { edit = ""; draft = "" } }
               }
-              Text { text: "${s.cmd} · ${where}"; fontSize: 11; color: muted; maxLines: 1 }
+            } else {
+              Row {
+                gap: 8
+                align: center
+                height: 60
+                padding: [10, 8]
+                radius: 8 * corners
+                background: alpha(foreground, 0.07)
+                offset: [0, shift]
+                onTap: { if !org { confirm = ""; close(); terminal("tmux attach -t ${sh(s.name)}", s.name) } }
+                onLongPress: { if !org { confirm = ""; menu = s.name; haptic() } }
+                if org {
+                  Box {
+                    width: 30
+                    height: 44
+                    align: center
+                    drag: vertical
+                    onDrag: {
+                      if grab != s.name { grab = s.name; dragged = 0 }
+                      dragged = dragged + dy
+                    }
+                    onDragEnd: {
+                      if grab == s.name {
+                        let ids = map(sessions, x => x.name)
+                        let f = indexOf(ids, s.name)
+                        let land = clamp(f + round(dragged / rowH), 0, len(ids) - 1)
+                        if land != f {
+                          let rest = remove(ids, f)
+                          let next = flatten([take(rest, land), [s.name], drop(rest, land)])
+                          haptic()
+                          run("f=~/.config/omalauncher/ai-hub.json; [ -s $f ] || echo '{}' > $f; jq --argjson o ${sh(toJson(next))} '.termOrder = $o' $f > $f.tmp && mv $f.tmp $f; for w in 00-ai-hub 41-terminals; do owl-send ~/.config/omalauncher/widgets/$w.owl refresh; done 2>/dev/null")
+                        }
+                      }
+                      grab = ""
+                      dragged = 0
+                    }
+                    Text { text: "≡"; fontSize: 15; color: grab == s.name ? accent : muted }
+                  }
+                }
+                Column {
+                  weight: 1
+                  gap: 2
+                  let where = s.short ?? s.dir
+                  Row {
+                    gap: 6
+                    align: center
+                    Text { text: custom != "" ? custom : s.name; style: small; color: s.attached ? green : foreground }
+                    if s.attached { Text { text: str.live; fontSize: 10; color: green } }
+                  }
+                  Text { text: "${s.cmd} · ${where}"; fontSize: 11; color: muted; maxLines: 1 }
+                }
+                Text { text: fmtAgo(s.activity, now); fontSize: 11; color: muted }
+                if !org {
+                  Text {
+                    text: confirm == s.name ? str.sure : "✕"
+                    fontSize: 12
+                    color: confirm == s.name ? red : muted
+                    padding: [8, 4]
+                    onTap: {
+                      if confirm == s.name {
+                        run("tmux kill-session -t ${sh(s.name)}")
+                        confirm = ""
+                      } else {
+                        confirm = s.name
+                      }
+                    }
+                  }
+                }
+              }
             }
-            Text { text: fmtAgo(s.activity, now); fontSize: 11; color: muted }
-            Text {
-              text: confirm == s.name ? str.sure : "✕"
-              fontSize: 12
-              color: confirm == s.name ? red : muted
-              padding: [8, 4]
-              onTap: {
-                if confirm == s.name {
-                  run("tmux kill-session -t ${sh(s.name)}")
-                  confirm = ""
-                } else {
-                  confirm = s.name
+            Popup {
+              visible: menu == s.name
+              onDismiss: menu = ""
+              background: surface
+              border: 1
+              borderColor: border
+              radius: 10 * corners
+              Column {
+                width: 220
+                padding: 6
+                gap: 2
+                Text {
+                  text: str.rename
+                  fontSize: 14; padding: [10, 8]
+                  onTap: { menu = ""; draft = custom; edit = s.name }
+                }
+                Text {
+                  text: str.move
+                  fontSize: 14; padding: [10, 8]
+                  onTap: { menu = ""; keep = manual; org = true }
                 }
               }
             }
@@ -225,6 +411,15 @@ widget "terminals" {
             gap: 4
             Text { text: str.none; style: muted }
             Text { text: str.hint; style: small; color: muted }
+          }
+        }
+      }
+      if len(manual) > 0 {
+        Text {
+          text: str.autoOrder
+          fontSize: 13; color: muted; padding: [4, 2]
+          onTap: {
+            run("f=~/.config/omalauncher/ai-hub.json; [ -s $f ] || echo '{}' > $f; jq '.termOrder = []' $f > $f.tmp && mv $f.tmp $f; for w in 00-ai-hub 41-terminals; do owl-send ~/.config/omalauncher/widgets/$w.owl refresh; done 2>/dev/null")
           }
         }
       }

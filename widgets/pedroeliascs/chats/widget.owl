@@ -6,8 +6,8 @@ widget "chats" {
 
   meta {
     owl: 16
-    description: "Your chats with Claude Code, Codex and opencode: pin the ones you keep coming back to, hide the rest, and pick a theme. A tap resumes a chat in a terminal."
-    version: "1.1.1"
+    description: "Your chats with Claude Code, Codex and opencode: name them, drag them into the order you like, pin the ones you keep coming back to, hide the rest, and pick a theme. A tap resumes a chat."
+    version: "1.2.0"
     license: "MIT"
     category: "dev"
   }
@@ -36,6 +36,13 @@ widget "chats" {
       restore: k => k == 0 ? "no hidden chats" : "restore hidden (${k})"
       themeHead: "theme"
       themeName: n => n == "system" ? "system (follows the launcher)" : n
+      rename: "rename"
+      namePh: "new name…"
+      move: "reorder"
+      orgHint: "drag ≡ to reorder"
+      done: "done"
+      cancel: "cancel"
+      autoOrder: "use the automatic order"
     }
     pt {
       title: "conversas"
@@ -58,6 +65,13 @@ widget "chats" {
       restore: k => k == 0 ? "nenhuma conversa oculta" : "restaurar ocultas (${k})"
       themeHead: "tema"
       themeName: n => n == "system" ? "sistema (segue o launcher)" : n == "paper" ? "papel" : n == "forest" ? "floresta" : n == "sunset" ? "pôr do sol" : n
+      rename: "renomear"
+      namePh: "novo nome…"
+      move: "organizar"
+      orgHint: "arraste ≡ para reordenar"
+      done: "pronto"
+      cancel: "cancelar"
+      autoOrder: "usar a ordem automática"
     }
     es {
       title: "conversaciones"
@@ -80,6 +94,13 @@ widget "chats" {
       restore: k => k == 0 ? "ninguna conversación oculta" : "restaurar ocultas (${k})"
       themeHead: "tema"
       themeName: n => n == "system" ? "sistema (sigue al launcher)" : n == "paper" ? "papel" : n == "forest" ? "bosque" : n == "sunset" ? "atardecer" : n
+      rename: "renombrar"
+      namePh: "nuevo nombre…"
+      move: "reordenar"
+      orgHint: "arrastra ≡ para reordenar"
+      done: "listo"
+      cancel: "cancelar"
+      autoOrder: "usar el orden automático"
     }
     fr {
       title: "conversations"
@@ -102,6 +123,13 @@ widget "chats" {
       restore: k => k == 0 ? "aucune conversation masquée" : "rétablir les masquées (${k})"
       themeHead: "thème"
       themeName: n => n == "system" ? "système (suit le launcher)" : n == "paper" ? "papier" : n == "forest" ? "forêt" : n == "sunset" ? "crépuscule" : n
+      rename: "renommer"
+      namePh: "nouveau nom…"
+      move: "réordonner"
+      orgHint: "glissez ≡ pour réordonner"
+      done: "terminé"
+      cancel: "annuler"
+      autoOrder: "utiliser l’ordre automatique"
     }
     de {
       title: "Chats"
@@ -124,6 +152,13 @@ widget "chats" {
       restore: k => k == 0 ? "keine ausgeblendeten Chats" : "Ausgeblendete zurückholen (${k})"
       themeHead: "Design"
       themeName: n => n == "system" ? "System (folgt dem Launcher)" : n == "paper" ? "Papier" : n == "forest" ? "Wald" : n == "sunset" ? "Sonnenuntergang" : n
+      rename: "umbenennen"
+      namePh: "neuer Name…"
+      move: "sortieren"
+      orgHint: "≡ ziehen zum Sortieren"
+      done: "fertig"
+      cancel: "abbrechen"
+      autoOrder: "automatische Reihenfolge"
     }
     it {
       title: "chat"
@@ -146,6 +181,13 @@ widget "chats" {
       restore: k => k == 0 ? "nessuna chat nascosta" : "ripristina nascoste (${k})"
       themeHead: "tema"
       themeName: n => n == "system" ? "sistema (segue il launcher)" : n == "paper" ? "carta" : n == "forest" ? "foresta" : n == "sunset" ? "tramonto" : n
+      rename: "rinomina"
+      namePh: "nuovo nome…"
+      move: "riordina"
+      orgHint: "trascina ≡ per riordinare"
+      done: "fatto"
+      cancel: "annulla"
+      autoOrder: "usa l’ordine automatico"
     }
     ru {
       title: "чаты"
@@ -168,6 +210,13 @@ widget "chats" {
       themeName: n => n == "system" ? "система (как в лаунчере)" : n == "paper" ? "бумага" : n == "forest" ? "лес" : n == "sunset" ? "закат" : n
       newOf: k => "новый ${k}"
       editOf: s => "правка «${s}»"
+      rename: "переименовать"
+      namePh: "новое имя…"
+      move: "переставить"
+      orgHint: "тяните ≡, чтобы переставить"
+      done: "готово"
+      cancel: "отмена"
+      autoOrder: "автоматический порядок"
     }
   }
 
@@ -263,6 +312,12 @@ widget "chats" {
   state menu = ""          // the chat whose long-press menu is open
   state sure = ""          // the chat waiting for a second tap to be deleted
   state gear = false       // the settings menu
+  state edit = ""          // the chat whose name is being typed
+  state draft = ""         // what's typed there
+  state org = false        // moving chats around: handles show and drag
+  state grab = ""          // the chat being dragged
+  state dragged = 0           // how far it's been dragged, in dp
+  state keep = []          // the order it had when organizing started, for cancel
 
   // The theme: "system" uses the launcher's own colors, so it follows it by default; the others
   // are fixed palettes: background, card, text, muted text, accent, live.
@@ -290,15 +345,28 @@ widget "chats" {
   let sessions = h.sessions ?? []
   let favs = cfg.favs ?? []
   let hidden = cfg.hidden ?? []
+  // Names and a hand-picked order live in the same file as the favorites, so the ai hub face
+  // shows them too; a chat without a name of its own keeps the one its log gives it.
+  let names = cfg.names ?? {}
+  let manual = cfg.order ?? []
   let visible = sessions.filter(s => !contains(hidden, s.id))
-  let ordered = flatten([visible.filter(s => contains(favs, s.id)), visible.filter(s => !contains(favs, s.id))])
+  // With a hand-picked order the list is exactly as it was arranged, new chats on top; until
+  // then favorites come first, as they always have.
+  let ordered = len(manual) == 0
+    ? flatten([visible.filter(s => contains(favs, s.id)), visible.filter(s => !contains(favs, s.id))])
+    : flatten([visible.filter(s => !contains(manual, s.id)), visible.filter(s => contains(manual, s.id)).sortBy(s => indexOf(manual, s.id))])
   let hiddenHere = len(sessions) - len(visible)
   let total = (h.total ?? 0) - hiddenHere
   let todayN = (h.today ?? 0) - len(sessions.filter(s => s.start >= (h.day ?? 0) && contains(hidden, s.id)))
   let newest = first(visible)
   let many = (h.agents ?? 1) > 1
   let needle = lower(trim(q))
-  let shown = needle == "" ? ordered : ordered.filter(s => contains(lower(s.label), needle) || contains(lower(s.file), needle) || contains(s.kind, needle) || contains(s.agent, needle))
+  let shown = needle == "" ? ordered : ordered.filter(s => contains(lower(get(names, s.id, "")), needle) || contains(lower(s.label), needle) || contains(lower(s.file), needle) || contains(s.kind, needle) || contains(s.agent, needle))
+  // Dragging a chat by its handle: rows between where it was and where it would land make room.
+  let rowH = 78
+  let dragIds = map(shown, s => s.id)
+  let fromIdx = indexOf(dragIds, grab)
+  let toIdx = fromIdx < 0 ? -1 : clamp(fromIdx + round(dragged / rowH), 0, len(dragIds) - 1)
   // how many rows the tile has room for, so it still fits when the user resizes it
   let fits = clamp(floor(((tileHeight ?? 200) - 74) / 17), 1, 12)
 
@@ -333,7 +401,8 @@ widget "chats" {
           gap: 5
           align: center
           if contains(favs, s.id) { Text { text: "★"; fontSize: 11; color: cAccent } } else if many { Text { text: s.agent == "codex" ? "cx" : s.agent == "opencode" ? "oc" : "cc"; fontSize: 9; color: cMuted } }
-          let text = s.label != "" ? s.label : s.subject != "" ? str.editOf(s.subject) : str.newOf(s.kind)
+          let custom = get(names, s.id, "")
+          let text = custom != "" ? custom : s.label != "" ? s.label : s.subject != "" ? str.editOf(s.subject) : str.newOf(s.kind)
           Text { text: text; fontSize: 12; maxLines: 1; weight: 1; color: cFg }
           Text { text: fmtAgo(s.last, now); fontSize: 10; color: cMuted }
         }
@@ -389,6 +458,14 @@ widget "chats" {
                   run("f=~/.config/omalauncher/ai-hub.json; [ -s $f ] || echo '{}' > $f; jq '.hidden = []' $f > $f.tmp && mv $f.tmp $f; for w in 00-ai-hub 40-chats; do owl-send ~/.config/omalauncher/widgets/$w.owl refresh; done 2>/dev/null")
                 }
               }
+              if len(manual) > 0 {
+                Text { text: str.autoOrder; fontSize: 13; color: cFg; padding: [8, 8]
+                  onTap: {
+                    gear = false
+                    run("f=~/.config/omalauncher/ai-hub.json; [ -s $f ] || echo '{}' > $f; jq '.order = []' $f > $f.tmp && mv $f.tmp $f; for w in 00-ai-hub 40-chats; do owl-send ~/.config/omalauncher/widgets/$w.owl refresh; done 2>/dev/null")
+                  }
+                }
+              }
             }
           }
         }
@@ -405,49 +482,140 @@ widget "chats" {
           }
         }
       }
-      Input { placeholder: str.search; text: q; color: cFg; onChange: q = value }
+      // Organizing: the summary gives way to a hint and a way out, and each row grows a handle.
+      if org {
+        Row {
+          align: center
+          gap: 8
+          Text { text: str.orgHint; fontSize: 11; color: cMuted; weight: 1 }
+          Text {
+            text: str.cancel
+            fontSize: 11; color: cMuted; padding: [8, 6]
+            onTap: {
+              let prev = keep
+              org = false; grab = ""; dragged = 0
+              run("f=~/.config/omalauncher/ai-hub.json; [ -s $f ] || echo '{}' > $f; jq --argjson o ${sh(toJson(prev))} '.order = $o' $f > $f.tmp && mv $f.tmp $f; for w in 00-ai-hub 40-chats; do owl-send ~/.config/omalauncher/widgets/$w.owl refresh; done 2>/dev/null")
+            }
+          }
+          Button { text: str.done; color: cAccent; onTap: { org = false; grab = ""; dragged = 0 } }
+        }
+      } else {
+        if edit == "" {
+          Input { placeholder: str.search; text: q; color: cFg; onChange: q = value }
+        }
+      }
       Column {
         lazy: true
         weight: 1
         gap: 6
-        for s in shown key s.id {
+        for s, i in shown key s.id {
+          // A row dragged by its handle follows the finger, and the rows between it and where it
+          // would land jump aside to show the gap it goes into.
+          let shift = grab == s.id ? dragged : fromIdx < 0 ? 0 : (fromIdx < toIdx && i > fromIdx && i <= toIdx ? -rowH : (toIdx < fromIdx && i >= toIdx && i < fromIdx ? rowH : 0))
           Box {
-            Row {
-              gap: 8
-              align: center
-              padding: [10, 8]
-              radius: 8 * corners
-              background: cCard
-              onTap: {
-                close()
-                if s.agent == "codex" {
-                  terminal("cd ${sh(s.dir)} && codex resume ${sh(s.id)}", "codex")
-                } else if s.agent == "opencode" {
-                  terminal("cd ${sh(s.dir)} && opencode --session ${sh(s.id)}", "opencode")
-                } else {
-                  terminal("cd ${sh(s.dir)} && claude --resume ${sh(s.id)}", "claude")
+            if edit == s.id {
+              Row {
+                gap: 4
+                align: center
+                height: 72
+                padding: [10, 8]
+                radius: 8 * corners
+                background: cCard
+                border: 1
+                borderColor: cAccent
+                Input {
+                  text: draft
+                  placeholder: str.namePh
+                  color: cFg
+                  weight: 1
+                  focus: true
+                  onChange: draft = value
+                  onSubmit: {
+                    edit = ""
+                    run("f=~/.config/omalauncher/ai-hub.json; [ -s $f ] || echo '{}' > $f; jq --arg id ${sh(s.id)} --argjson n ${sh(toJson(trim(draft)))} 'if ($n | length) > 0 then .names = ((.names // {}) + {($id): $n}) else .names = ((.names // {}) | del(.[$id])) end' $f > $f.tmp && mv $f.tmp $f; for w in 00-ai-hub 40-chats; do owl-send ~/.config/omalauncher/widgets/$w.owl refresh; done 2>/dev/null")
+                  }
                 }
-              }
-              onLongPress: { sure = ""; menu = s.id; haptic() }
-              if contains(favs, s.id) { Text { text: "★"; fontSize: 14; color: cAccent } }
-              Column {
-                weight: 1
-                gap: 2
-                let when = fmtTime(s.start, "d MMM HH:mm")
-                let tail = s.file != "" ? s.file : last(split(s.dir, "/")) ?? s.kind
-                // codex keeps no message count, so that part is simply left out
-                let count = s.n > 0 ? " · ${str.msgs(s.n)}" : ""
-                let text = s.label != "" ? s.label : s.subject != "" ? str.editOf(s.subject) : str.newOf(s.kind)
-                Text { text: text; fontSize: 13; maxLines: 2; color: cFg }
-                Row {
-                  gap: 6
-                  align: center
-                  if many { Text { text: s.agent; fontSize: 11; color: cAccent } }
-                  Text { text: "${when}${count} · ${tail}"; fontSize: 11; color: cMuted; maxLines: 1 }
+                Text {
+                  text: "✓"
+                  fontSize: 17; color: cAccent; padding: [8, 6]
+                  onTap: {
+                    edit = ""
+                    run("f=~/.config/omalauncher/ai-hub.json; [ -s $f ] || echo '{}' > $f; jq --arg id ${sh(s.id)} --argjson n ${sh(toJson(trim(draft)))} 'if ($n | length) > 0 then .names = ((.names // {}) + {($id): $n}) else .names = ((.names // {}) | del(.[$id])) end' $f > $f.tmp && mv $f.tmp $f; for w in 00-ai-hub 40-chats; do owl-send ~/.config/omalauncher/widgets/$w.owl refresh; done 2>/dev/null")
+                  }
                 }
+                Text { text: "✕"; fontSize: 14; color: cMuted; padding: [8, 6]; onTap: { edit = ""; draft = "" } }
               }
-              if contains(runIds, s.id) || s.last > now - 300 { Text { text: "●"; fontSize: 11; color: cLive } }
-              Text { text: fmtAgo(s.last, now); fontSize: 11; color: (contains(runIds, s.id) || s.last > now - 300) ? cLive : cMuted }
+            } else {
+              Row {
+                gap: 8
+                align: center
+                height: 72
+                padding: [10, 8]
+                radius: 8 * corners
+                background: cCard
+                offset: [0, shift]
+                onTap: {
+                  if !org {
+                    close()
+                    if s.agent == "codex" {
+                      terminal("cd ${sh(s.dir)} && codex resume ${sh(s.id)}", "codex")
+                    } else if s.agent == "opencode" {
+                      terminal("cd ${sh(s.dir)} && opencode --session ${sh(s.id)}", "opencode")
+                    } else {
+                      terminal("cd ${sh(s.dir)} && claude --resume ${sh(s.id)}", "claude")
+                    }
+                  }
+                }
+                onLongPress: { if !org { sure = ""; menu = s.id; haptic() } }
+                if org {
+                  Box {
+                    width: 30
+                    height: 46
+                    align: center
+                    drag: vertical
+                    onDrag: {
+                      if grab != s.id { grab = s.id; dragged = 0 }
+                      dragged = dragged + dy
+                    }
+                    onDragEnd: {
+                      if grab == s.id {
+                        let ids = map(shown, x => x.id)
+                        let f = indexOf(ids, s.id)
+                        let land = clamp(f + round(dragged / rowH), 0, len(ids) - 1)
+                        if land != f {
+                          let rest = remove(ids, f)
+                          let next = flatten([take(rest, land), [s.id], drop(rest, land)])
+                          haptic()
+                          run("f=~/.config/omalauncher/ai-hub.json; [ -s $f ] || echo '{}' > $f; jq --argjson o ${sh(toJson(next))} '.order = $o' $f > $f.tmp && mv $f.tmp $f; for w in 00-ai-hub 40-chats; do owl-send ~/.config/omalauncher/widgets/$w.owl refresh; done 2>/dev/null")
+                        }
+                      }
+                      grab = ""
+                      dragged = 0
+                    }
+                    Text { text: "≡"; fontSize: 15; color: grab == s.id ? cAccent : cMuted }
+                  }
+                }
+                if contains(favs, s.id) { Text { text: "★"; fontSize: 14; color: cAccent } }
+                Column {
+                  weight: 1
+                  gap: 2
+                  let when = fmtTime(s.start, "d MMM HH:mm")
+                  let tail = s.file != "" ? s.file : last(split(s.dir, "/")) ?? s.kind
+                  // codex keeps no message count, so that part is simply left out
+                  let count = s.n > 0 ? " · ${str.msgs(s.n)}" : ""
+                  let custom = get(names, s.id, "")
+                  let text = custom != "" ? custom : s.label != "" ? s.label : s.subject != "" ? str.editOf(s.subject) : str.newOf(s.kind)
+                  Text { text: text; fontSize: 13; maxLines: 2; color: cFg }
+                  Row {
+                    gap: 6
+                    align: center
+                    if many { Text { text: s.agent; fontSize: 11; color: cAccent } }
+                    Text { text: "${when}${count} · ${tail}"; fontSize: 11; color: cMuted; maxLines: 1 }
+                  }
+                }
+                if contains(runIds, s.id) || s.last > now - 300 { Text { text: "●"; fontSize: 11; color: cLive } }
+                Text { text: fmtAgo(s.last, now); fontSize: 11; color: (contains(runIds, s.id) || s.last > now - 300) ? cLive : cMuted }
+              }
             }
             Popup {
               visible: menu == s.id
@@ -467,6 +635,22 @@ widget "chats" {
                     menu = ""
                     run("f=~/.config/omalauncher/ai-hub.json; [ -s $f ] || echo '{}' > $f; jq --arg id ${sh(s.id)} '.favs = (if ((.favs // []) | index($id)) then (.favs - [$id]) else ((.favs // []) + [$id]) end)' $f > $f.tmp && mv $f.tmp $f; for w in 00-ai-hub 40-chats; do owl-send ~/.config/omalauncher/widgets/$w.owl refresh; done 2>/dev/null")
                   }
+                }
+                Text {
+                  text: str.rename
+                  fontSize: 14; color: cFg; padding: [10, 8]
+                  onTap: {
+                    menu = ""
+                    sure = ""
+                    q = ""
+                    draft = get(names, s.id, "")
+                    edit = s.id
+                  }
+                }
+                Text {
+                  text: str.move
+                  fontSize: 14; color: cFg; padding: [10, 8]
+                  onTap: { menu = ""; sure = ""; q = ""; keep = manual; org = true }
                 }
                 Text { text: str.copyId; fontSize: 14; color: cFg; padding: [10, 8]; onTap: { copy(s.id); menu = "" } }
                 Text {
@@ -493,3 +677,7 @@ widget "chats" {
     }
   }
 }
+
+// p1
+
+// p2
